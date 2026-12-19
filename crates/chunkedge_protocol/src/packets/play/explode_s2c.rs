@@ -9,12 +9,9 @@ pub struct ExplodeS2c {
     pub pos: DVec3,
     pub radius: f32,
     pub block_count: i32,
-    /// Velocity delta in blocks per tick.
-    pub player_motion: Option<DVec3>,
-    pub particle: Particle,
-    pub sound: SoundId,
+    pub particle: Option<Particle>,
+    pub sound: Option<SoundId>,
     pub block_particles: Vec<WeightedExplosionParticle>,
-    pub play_sound: bool,
 }
 
 #[derive(Clone, Debug, Encode, Decode)]

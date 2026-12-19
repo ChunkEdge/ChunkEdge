@@ -13,7 +13,8 @@ use chunkedge_protocol::decode::PacketFrame;
 use chunkedge_protocol::packets::handshake::IntentionC2s;
 use chunkedge_protocol::packets::handshake::intention_c2s::HandShakeIntent;
 use chunkedge_protocol::packets::login::{
-    HelloS2c, LoginAcknowledgedC2s, LoginCompressionS2c, LoginDisconnectS2c,
+    ApplyOptionsS2c, KeyS2c, LoginAcknowledgedC2s, LoginDisconnectS2c, LoginFinishedS2c,
+    OptionsAppliedC2s, SetupCompressionS2c,
 };
 use chunkedge_protocol::packets::{configuration, play};
 use chunkedge_protocol::text::color::NamedColor;
@@ -167,6 +168,8 @@ impl Proxy {
         let (mut client_reader, mut client_writer) = client.split(a_threshold.clone());
         let (mut server_reader, mut server_writer) = server.split(a_threshold.clone());
 
+        let pending = Arc::new(RwLock::new(None));
+        let requested = pending.clone();
         let a_state = Arc::new(RwLock::new(PacketState::Handshake));
 
         let registry = packet_registry.clone();
@@ -230,7 +233,17 @@ impl Proxy {
                     *state_lock.write().await = PacketState::Play;
                 }
 
-                server_writer.send_packet_raw(&packet).await?;
+                if state == PacketState::Login
+                    && (packet.id == LoginAcknowledgedC2s::ID || packet.id == OptionsAppliedC2s::ID)
+                    && let Some(threshold) = requested.write().await.take()
+                {
+                    // Forward the acknowledgement with the previous framing.
+                    let mut current = threshold_lock.write().await;
+                    server_writer.send_with_threshold(&packet, *current).await?;
+                    *current = threshold;
+                } else {
+                    server_writer.send_packet_raw(&packet).await?;
+                }
             }
         });
 
@@ -239,6 +252,7 @@ impl Proxy {
         let threshold_lock = a_threshold.clone();
         let logs_tx = a_logs_tx.clone();
         let s2c = tokio::spawn(async move {
+            let mut setup = CompressionThreshold::DEFAULT;
             loop {
                 // server to client handling
                 let packet = match server_reader.recv_packet_raw().await {
@@ -264,8 +278,7 @@ impl Proxy {
 
                 // (The check is done in this if rather than the one above, to still send the
                 // encryption request packet to the inspector)
-                if state == PacketState::Login && extrapolate_packet::<HelloS2c>(&packet).is_some()
-                {
+                if state == PacketState::Login && extrapolate_packet::<KeyS2c>(&packet).is_some() {
                     // The server is requesting encryption, we can't support that
 
                     let disconnect_packet = LoginDisconnectS2c {
@@ -300,13 +313,20 @@ impl Proxy {
                     bail!("server is running in online mode");
                 }
 
-                client_writer.send_packet_raw(&packet).await?;
-
-                if state == PacketState::Login
-                    && let Some(LoginCompressionS2c { threshold }) = extrapolate_packet(&packet)
-                {
-                    *threshold_lock.write().await = CompressionThreshold(threshold.0);
+                if state == PacketState::Login {
+                    if let Some(SetupCompressionS2c { threshold }) = extrapolate_packet(&packet) {
+                        setup = CompressionThreshold(threshold.0);
+                    }
+                    let options = extrapolate_packet::<ApplyOptionsS2c>(&packet)
+                        .map(|p| p.options)
+                        .or_else(|| {
+                            extrapolate_packet::<LoginFinishedS2c>(&packet).map(|p| p.options)
+                        });
+                    if options.is_some_and(|flags| flags.compression()) {
+                        *pending.write().await = Some(setup);
+                    }
                 }
+                client_writer.send_packet_raw(&packet).await?;
             }
         });
 

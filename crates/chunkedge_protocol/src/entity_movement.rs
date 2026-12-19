@@ -7,7 +7,10 @@ use chunkedge_math::DVec3;
 #[derive(Clone, PartialEq, Debug, Encode, Decode)]
 pub enum PositionPath {
     Linear(DVec3),
-    Stepped(Vec<PositionStep>),
+    Stepped {
+        steps: Vec<PositionStep>,
+        start_immediately: bool,
+    },
 }
 
 #[derive(Clone, PartialEq, Debug, Encode, Decode)]
@@ -20,7 +23,10 @@ pub struct PositionStep {
 #[derive(Clone, PartialEq, Debug)]
 pub enum PositionDelta {
     Linear([i16; 3]),
-    Stepped(Vec<DeltaStep>),
+    Stepped {
+        steps: Vec<DeltaStep>,
+        start_immediately: bool,
+    },
 }
 
 impl From<[i16; 3]> for PositionDelta {
@@ -43,7 +49,7 @@ impl PositionDelta {
     ) -> anyhow::Result<()> {
         let count = match self {
             Self::Linear(_) => 0,
-            Self::Stepped(steps) => {
+            Self::Stepped { steps, .. } => {
                 anyhow::ensure!(!steps.is_empty(), "stepped movement must contain a step");
                 steps.len()
             }
@@ -52,7 +58,11 @@ impl PositionDelta {
         VarInt(((count as i32) << 1) | i32::from(on_ground)).encode(&mut w)?;
         match self {
             Self::Linear(delta) => delta.encode(w),
-            Self::Stepped(steps) => {
+            Self::Stepped {
+                steps,
+                start_immediately,
+            } => {
+                start_immediately.encode(&mut w)?;
                 for step in steps {
                     step.encode(&mut w)?;
                 }
@@ -67,6 +77,7 @@ impl PositionDelta {
         let delta = if count == 0 {
             Self::Linear(Decode::decode(r)?)
         } else {
+            let start_immediately = bool::decode(r)?;
             anyhow::ensure!(
                 count <= r.len() / 7,
                 "movement step count exceeds remaining bytes"
@@ -75,7 +86,10 @@ impl PositionDelta {
             for _ in 0..count {
                 steps.push(DeltaStep::decode(r)?);
             }
-            Self::Stepped(steps)
+            Self::Stepped {
+                steps,
+                start_immediately,
+            }
         };
         Ok((delta, properties & 1 != 0))
     }

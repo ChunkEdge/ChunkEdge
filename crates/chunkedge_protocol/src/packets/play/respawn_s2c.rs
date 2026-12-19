@@ -11,10 +11,8 @@ use crate::{GameMode, GlobalPos, Packet};
 pub struct RespawnS2c<'a> {
     pub dimension_type: VarInt,
     pub dimension_name: Ident<Cow<'a, str>>,
-    pub hashed_seed: u64,
     pub game_mode: GameMode,
     pub previous_game_mode: OptGameMode,
-    pub is_debug: bool,
     pub is_flat: bool,
     pub last_death_location: Option<GlobalPos<'a>>,
     pub portal_cooldown: VarInt,

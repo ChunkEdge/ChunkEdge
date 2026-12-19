@@ -4,5 +4,5 @@ use crate::Packet;
 
 #[derive(Copy, Clone, Debug, Encode, Decode, Packet)]
 pub struct SetCarriedItemC2s {
-    pub slot: u16,
+    pub slot: i16,
 }

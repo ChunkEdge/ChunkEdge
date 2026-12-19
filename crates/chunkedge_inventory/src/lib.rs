@@ -1495,7 +1495,7 @@ fn handle_update_selected_slot(
             // of `HeldItem` in order to send the update to the client.
             // This is not required here because the update is coming from the client.
             let held = mut_held.bypass_change_detection();
-            if pkt.slot > 8 {
+            if !(0..=8).contains(&pkt.slot) {
                 // The client is trying to interact with a slot that does not exist, ignore.
                 continue;
             }

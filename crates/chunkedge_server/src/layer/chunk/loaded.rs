@@ -375,8 +375,8 @@ impl LoadedChunk {
                         .encode_mc_format(
                             &mut *buf,
                             |b| b.to_index() as u64,
-                            0,
-                            3,
+                            1,
+                            8,
                             bit_width(info.biome_registry_len - 1),
                         )
                         .expect("paletted container encode should always succeed");
@@ -592,8 +592,8 @@ impl LoadedChunk {
                     .encode_mc_format(
                         &mut blocks_and_biomes,
                         |b| b.to_index() as u64,
-                        0,
-                        3,
+                        1,
+                        8,
                         bit_width(info.biome_registry_len - 1),
                     )
                     .expect("paletted container encode should always succeed");
@@ -624,7 +624,7 @@ impl LoadedChunk {
                 &LevelChunkWithLightS2c {
                     pos,
                     heightmaps: Cow::Owned(heightmaps),
-                    blocks_and_biomes: &blocks_and_biomes,
+                    blocks_and_biomes: blocks_and_biomes.as_slice().into(),
                     block_entities: Cow::Owned(block_entities),
                     sky_light_mask: Cow::Borrowed(&sky_light_mask),
                     block_light_mask: Cow::Borrowed(&block_light_mask),
@@ -826,15 +826,15 @@ impl Chunk for LoadedChunk {
     fn biome(&self, x: u32, y: u32, z: u32) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        self.sections[y as usize / 4].biomes.get(idx as usize)
+        let idx = x + z * 16 + y % 16 * 256;
+        self.sections[y as usize / 16].biomes.get(idx as usize)
     }
 
     fn set_biome(&mut self, x: u32, y: u32, z: u32, biome: BiomeId) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        let old_biome = self.sections[y as usize / 4]
+        let idx = x + z * 16 + y % 16 * 256;
+        let old_biome = self.sections[y as usize / 16]
             .biomes
             .set(idx as usize, biome);
 

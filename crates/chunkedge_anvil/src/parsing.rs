@@ -274,7 +274,7 @@ fn parse_chunk(
             return Err(ParseChunkError::MissingBiomePalette);
         };
 
-        if !(1..BIOMES_PER_SECTION).contains(&palette.len()) {
+        if !(1..=BIOMES_PER_SECTION).contains(&palette.len()) {
             return Err(ParseChunkError::BadBiomePaletteLen);
         }
 
@@ -322,11 +322,11 @@ fn parse_chunk(
                         return Err(ParseChunkError::BadBiomePaletteIndex);
                     };
 
-                    let x = i % 4;
-                    let z = i / 4 % 4;
-                    let y = i / (4 * 4);
+                    let x = i % 16;
+                    let z = i / 16 % 16;
+                    let y = i / (16 * 16);
 
-                    chunk.set_biome(x, sect_y * 4 + y, z, biome);
+                    chunk.set_biome(x, sect_y * 16 + y, z, biome);
 
                     i += 1;
                 }
@@ -382,7 +382,7 @@ fn parse_chunk(
 }
 
 const BLOCKS_PER_SECTION: usize = 16 * 16 * 16;
-const BIOMES_PER_SECTION: usize = 4 * 4 * 4;
+const BIOMES_PER_SECTION: usize = BLOCKS_PER_SECTION;
 
 /// Gets the path part of a resource identifier.
 fn ident_path(ident: &str) -> &str {

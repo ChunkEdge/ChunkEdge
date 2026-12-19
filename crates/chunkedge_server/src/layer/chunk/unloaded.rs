@@ -130,15 +130,15 @@ impl Chunk for UnloadedChunk {
     fn biome(&self, x: u32, y: u32, z: u32) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        self.sections[y as usize / 4].biomes.get(idx as usize)
+        let idx = x + z * 16 + y % 16 * 256;
+        self.sections[y as usize / 16].biomes.get(idx as usize)
     }
 
     fn set_biome(&mut self, x: u32, y: u32, z: u32, biome: BiomeId) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        self.sections[y as usize / 4]
+        let idx = x + z * 16 + y % 16 * 256;
+        self.sections[y as usize / 16]
             .biomes
             .set(idx as usize, biome)
     }

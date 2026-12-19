@@ -75,7 +75,7 @@ use std::fmt::{Display, Formatter};
 
 use chunkedge_server::protocol::VarInt;
 use chunkedge_server::protocol::packets::play::CommandsS2c;
-use chunkedge_server::protocol::packets::play::commands_s2c::{Node, NodeData, Parser, StringArg};
+use chunkedge_server::protocol::packets::play::commands_s2c::{Node, NodeData, Parser};
 use petgraph::dot::Dot;
 use petgraph::prelude::*;
 
@@ -324,7 +324,7 @@ impl<'a, T> CommandGraphBuilder<'a, T> {
     /// # Default Values
     /// * executable - `false`
     /// * scopes - `Vec::new()`
-    /// * parser - `StringArg::SingleWord`
+    /// * parser - `Parser::Word`
     /// * suggestion - `None`
     pub fn argument<A: Into<String>>(&mut self, argument: A) -> &mut Self {
         let graph = &mut self.registry.graph.graph;
@@ -334,7 +334,7 @@ impl<'a, T> CommandGraphBuilder<'a, T> {
             executable: false,
             data: NodeData::Argument {
                 name: argument.into().into(),
-                parser: Parser::String(StringArg::SingleWord),
+                parser: Parser::Word,
                 suggestion: None,
             },
             scopes: Vec::new(),

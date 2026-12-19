@@ -402,5 +402,13 @@
     "instant": false,
     "name": "breath_of_the_nautilus",
     "translation_key": "effect.minecraft.breath_of_the_nautilus"
+  },
+  {
+    "category": "HARMFUL",
+    "color": 10415854,
+    "id": 40,
+    "instant": false,
+    "name": "freezing",
+    "translation_key": "effect.minecraft.freezing"
   }
 ]

@@ -140,10 +140,8 @@ pub struct ClientBundle {
     pub prev_game_mode: crate::spawn::PrevGameMode,
     pub death_location: crate::spawn::DeathLocation,
     pub is_hardcore: crate::spawn::IsHardcore,
-    pub hashed_seed: crate::spawn::HashedSeed,
     pub reduced_debug_info: crate::spawn::ReducedDebugInfo,
     pub has_respawn_screen: crate::spawn::HasRespawnScreen,
-    pub is_debug: crate::spawn::IsDebug,
     pub is_flat: crate::spawn::IsFlat,
     pub portal_cooldown: crate::spawn::PortalCooldown,
     pub flying_speed: crate::abilities::FlyingSpeed,
@@ -200,9 +198,7 @@ impl ClientBundle {
             is_hardcore: Default::default(),
             is_flat: Default::default(),
             has_respawn_screen: Default::default(),
-            hashed_seed: Default::default(),
             reduced_debug_info: Default::default(),
-            is_debug: Default::default(),
             portal_cooldown: Default::default(),
             flying_speed: Default::default(),
             fov_modifier: Default::default(),
@@ -775,7 +771,7 @@ fn handle_layer_messages(
                     crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
                         chunk_biome_buf.push(ChunkBiome {
                             pos,
-                            data: &bytes[range],
+                            data: (&bytes[range]).into(),
                         });
                     }
                     crate::layer::chunk::LocalMsg::ChangeChunkState { pos } => {
@@ -1343,7 +1339,7 @@ fn init_tracked_attributes(
     for (mut client, id, attributes) in &mut clients {
         client.write_packet(&UpdateAttributesS2c {
             entity_id: VarInt(id.get()),
-            properties: attributes.to_properties(),
+            properties: attributes.to_properties().into(),
         });
     }
 }
@@ -1356,7 +1352,7 @@ fn update_tracked_attributes(
         if !properties.is_empty() {
             client.write_packet(&UpdateAttributesS2c {
                 entity_id: VarInt(id.get()),
-                properties,
+                properties: properties.into(),
             });
         }
     }

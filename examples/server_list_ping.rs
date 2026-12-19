@@ -42,6 +42,7 @@ impl NetworkCallbacks for MyCallbacks {
             }],
             description: "Your IP address is ".into_text()
                 + remote_addr.to_string().color(Color::rgb(50, 50, 250)),
+            contact: None,
             favicon_png: include_bytes!("../assets/logo-64x64.png"),
             version_name: ("ChunkEdge ".color(Color::GOLD) + MINECRAFT_VERSION.color(Color::RED))
                 .to_legacy_lossy(),

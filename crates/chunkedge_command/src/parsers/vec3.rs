@@ -18,7 +18,9 @@ impl CommandArg for Vec3 {
     }
 
     fn display() -> Parser<'static> {
-        Parser::Vec3
+        Parser::Vec3 {
+            center_correct: true,
+        }
     }
 }
 

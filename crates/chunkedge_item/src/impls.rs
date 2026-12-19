@@ -77,9 +77,11 @@ impl Encode for ItemComponent {
                 colors.encode(w)
             }
             ItemComponent::TooltipDisplay {
+                split_lines,
                 hide_tooltip,
                 hidden_components,
             } => {
+                split_lines.encode(&mut *w)?;
                 hide_tooltip.encode(&mut *w)?;
                 hidden_components.encode(w)
             }
@@ -190,6 +192,7 @@ impl Encode for ItemComponent {
             ItemComponent::StoredEnchantments(v) => v.encode(w),
             ItemComponent::DyedColor { color } => color.encode(w),
             ItemComponent::MapId(v) => v.encode(w),
+            ItemComponent::DispenseBehavior(v) => v.encode(w),
             ItemComponent::MapDecorations(v) => v.encode(w),
             ItemComponent::MapPostProcessing(v) => v.encode(w),
             ItemComponent::ChargedProjectiles(v) => Bounded::<_, 1024>(v.as_slice()).encode(w),
@@ -527,6 +530,7 @@ pub(crate) fn decode_item_component(
             colors: Decode::decode(r)?,
         },
         ItemComponentKind::TooltipDisplay => ItemComponent::TooltipDisplay {
+            split_lines: Decode::decode(r)?,
             hide_tooltip: Decode::decode(r)?,
             hidden_components: Decode::decode(r)?,
         },
@@ -604,6 +608,7 @@ pub(crate) fn decode_item_component(
             color: Decode::decode(r)?,
         },
         ItemComponentKind::MapId => ItemComponent::MapId(Decode::decode(r)?),
+        ItemComponentKind::DispenseBehavior => ItemComponent::DispenseBehavior(Decode::decode(r)?),
         ItemComponentKind::MapDecorations => ItemComponent::MapDecorations(Decode::decode(r)?),
         ItemComponentKind::MapPostProcessing => {
             ItemComponent::MapPostProcessing(Decode::decode(r)?)

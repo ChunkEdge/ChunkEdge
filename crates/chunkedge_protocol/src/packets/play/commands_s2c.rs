@@ -38,42 +38,47 @@ pub enum NodeData<'a> {
     },
 }
 
-/// Vanilla `SuggestionProviders`. The client treats an unknown provider as
-/// [`Suggestion::AskServer`].
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+/// Suggestion types in vanilla registry order.
+#[derive(Clone, PartialEq, Eq, Debug, Encode, Decode)]
 pub enum Suggestion {
     AskServer,
     AvailableSounds,
     SummonableEntities,
+    PostEffects,
+    Literal(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode, chunkedge_protocol_macros::RegistryId)]
 #[packet(registry = parser_id, registry_prefix = "MINECRAFT_")]
 pub enum Parser<'a> {
-    #[packet(key = BRIGADIER_BOOL)]
     Bool,
-    #[packet(key = BRIGADIER_FLOAT, with = bounds)]
+    #[packet(with = bounds)]
     Float {
         min: Option<f32>,
         max: Option<f32>,
     },
-    #[packet(key = BRIGADIER_DOUBLE, with = bounds)]
+    #[packet(with = bounds)]
     Double {
         min: Option<f64>,
         max: Option<f64>,
     },
-    #[packet(key = BRIGADIER_INTEGER, with = bounds)]
+    #[packet(with = bounds)]
     Integer {
         min: Option<i32>,
         max: Option<i32>,
     },
-    #[packet(key = BRIGADIER_LONG, with = bounds)]
+    #[packet(with = bounds)]
     Long {
         min: Option<i64>,
         max: Option<i64>,
     },
-    #[packet(key = BRIGADIER_STRING)]
-    String(StringArg),
+    Word,
+    GreedyString,
+    QuotedString,
+    Pattern {
+        pattern: String,
+        error_message: Option<chunkedge_binary::TextComponent>,
+    },
     #[packet(with = entity_flags)]
     Entity {
         single: bool,
@@ -82,8 +87,12 @@ pub enum Parser<'a> {
     GameProfile,
     BlockPos,
     ColumnPos,
-    Vec3,
-    Vec2,
+    Vec3 {
+        center_correct: bool,
+    },
+    Vec2 {
+        center_correct: bool,
+    },
     BlockState,
     BlockPredicate,
     ItemStack,
@@ -119,19 +128,15 @@ pub enum Parser<'a> {
     Dimension,
     #[packet(key = MINECRAFT_GAMEMODE)]
     GameMode,
+    #[packet(with = bounds)]
     Time {
-        min: i32,
+        min: Option<i32>,
+        max: Option<i32>,
     },
     ResourceOrTag {
         registry: Ident<Cow<'a, str>>,
     },
-    ResourceOrTagKey {
-        registry: Ident<Cow<'a, str>>,
-    },
     Resource {
-        registry: Ident<Cow<'a, str>>,
-    },
-    ResourceKey {
         registry: Ident<Cow<'a, str>>,
     },
     ResourceSelector {
@@ -150,13 +155,6 @@ pub enum Parser<'a> {
     Feature,
     SwingAnimation,
     Uuid,
-}
-
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Encode, Decode)]
-pub enum StringArg {
-    SingleWord,
-    QuotablePhrase,
-    GreedyPhrase,
 }
 
 impl Encode for Node<'_> {
@@ -203,12 +201,7 @@ impl Encode for Node<'_> {
                 parser.encode(&mut w)?;
 
                 if let Some(suggestion) = suggestion {
-                    match suggestion {
-                        Suggestion::AskServer => "minecraft:ask_server",
-                        Suggestion::AvailableSounds => "minecraft:available_sounds",
-                        Suggestion::SummonableEntities => "minecraft:summonable_entities",
-                    }
-                    .encode(&mut w)?;
+                    suggestion.encode(&mut w)?;
                 }
             }
         }
@@ -238,14 +231,7 @@ impl<'a> Decode<'a> for Node<'a> {
                 name: <Cow<'a, str>>::decode(r)?,
                 parser: Parser::decode(r)?,
                 suggestion: if flags & 0x10 != 0 {
-                    Some(match Ident::<Cow<str>>::decode(r)?.as_str() {
-                        "minecraft:ask_server" => Suggestion::AskServer,
-                        "minecraft:available_sounds" => Suggestion::AvailableSounds,
-                        "minecraft:summonable_entities" => Suggestion::SummonableEntities,
-                        // Vanilla `SuggestionProviders.getProvider` falls back to
-                        // asking the server for unknown names.
-                        _ => Suggestion::AskServer,
-                    })
+                    Some(Suggestion::decode(r)?)
                 } else {
                     None
                 },

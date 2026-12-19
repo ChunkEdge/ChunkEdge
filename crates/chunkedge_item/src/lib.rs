@@ -422,11 +422,39 @@ mod tests {
                 ItemComponent::Consumable {
                     consume_seconds: 1.0,
                     animation: ConsumableAnimation::Spear,
-                    sound: IdOr::Id(RegistryId::new(0)),
+                    sound: Some(IdOr::Id(RegistryId::new(0))),
                     has_consume_particles: false,
                     effects: Vec::new(),
                 },
-                vec![0x3f, 0x80, 0, 0, 11, 1, 0, 0],
+                vec![0x3f, 0x80, 0, 0, 11, 1, 1, 0, 0],
+            ),
+            (
+                ItemComponent::TooltipDisplay {
+                    split_lines: true,
+                    hide_tooltip: false,
+                    hidden_components: vec![VarInt(3)],
+                },
+                vec![1, 0, 1, 3],
+            ),
+            (
+                ItemComponent::DispenseBehavior(Value::String("a:b".into())),
+                vec![8, 0, 3, b'a', b':', b'b'],
+            ),
+            (
+                ItemComponent::Equippable {
+                    slot: EquipSlot::Head,
+                    equip_sound: None,
+                    model: None,
+                    camera_overlay: None,
+                    allowed_entities: None,
+                    dispensable: true,
+                    swappable: true,
+                    damage_on_hurt: false,
+                    equip_on_interact: false,
+                    can_be_sheared: true,
+                    shearing_sound: Some(IdOr::Id(RegistryId::new(1))),
+                },
+                vec![4, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 2],
             ),
             (
                 ItemComponent::Bees(vec![BeeData {

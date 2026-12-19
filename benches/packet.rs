@@ -28,7 +28,7 @@ pub(crate) fn setup<'a>() -> (
             kind: HeightMapKind::MotionBlocking,
             data: vec![123; 256],
         }]),
-        blocks_and_biomes: BLOCKS_AND_BIOMES.as_slice(),
+        blocks_and_biomes: BLOCKS_AND_BIOMES.as_slice().into(),
         block_entities: Cow::Borrowed(&[]),
         sky_light_mask: Cow::Owned(VariableBitSet::default()),
         block_light_mask: Cow::Owned(VariableBitSet::default()),

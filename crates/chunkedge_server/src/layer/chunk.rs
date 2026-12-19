@@ -338,17 +338,17 @@ impl ChunkLayer {
 
         let y = pos
             .y
-            .checked_sub(self.info.min_y / 4)
+            .checked_sub(self.info.min_y)
             .and_then(|y| y.try_into().ok())?;
 
-        if y >= self.info.height / 4 {
+        if y >= self.info.height {
             return None;
         }
 
         let chunk = self.chunk(pos)?;
 
-        let x = pos.x.rem_euclid(4) as u32;
-        let z = pos.z.rem_euclid(4) as u32;
+        let x = pos.x.rem_euclid(16) as u32;
+        let z = pos.z.rem_euclid(16) as u32;
 
         Some(chunk.biome(x, y, z))
     }
@@ -358,17 +358,17 @@ impl ChunkLayer {
 
         let y = pos
             .y
-            .checked_sub(self.info.min_y / 4)
+            .checked_sub(self.info.min_y)
             .and_then(|y| y.try_into().ok())?;
 
-        if y >= self.info.height / 4 {
+        if y >= self.info.height {
             return None;
         }
 
         let chunk = self.chunk_mut(pos)?;
 
-        let x = pos.x.rem_euclid(4) as u32;
-        let z = pos.z.rem_euclid(4) as u32;
+        let x = pos.x.rem_euclid(16) as u32;
+        let z = pos.z.rem_euclid(16) as u32;
 
         Some(chunk.set_biome(x, y, z, biome))
     }

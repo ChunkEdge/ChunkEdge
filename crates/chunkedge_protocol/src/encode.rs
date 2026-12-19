@@ -163,7 +163,7 @@ impl PacketEncoder {
         self.threshold = threshold;
     }
 
-    /// Initializes the cipher with the given key. All future packets **and any
+    /// Initializes the cipher with the given key and IV. All future packets **and any
     /// that have not been [taken] yet** are encrypted.
     ///
     /// [taken]: Self::take
@@ -172,9 +172,9 @@ impl PacketEncoder {
     ///
     /// Panics if encryption is already enabled.
     #[cfg(feature = "encryption")]
-    pub fn enable_encryption(&mut self, key: &[u8; 16]) {
+    pub fn enable_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
         assert!(self.cipher.is_none(), "encryption is already enabled");
-        self.cipher = Some(Cipher::new_from_slices(key, key).expect("invalid key"));
+        self.cipher = Some(Cipher::new_from_slices(key, iv).expect("invalid key"));
     }
 }
 

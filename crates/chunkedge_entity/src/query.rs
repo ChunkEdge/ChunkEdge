@@ -133,6 +133,7 @@ impl UpdateEntityQueryItem<'_, '_> {
                 position: chunkedge_protocol::entity_movement::PositionPath::Linear(self.pos.0),
                 yaw: self.look.yaw,
                 pitch: self.look.pitch,
+                head_yaw: self.head_yaw.0,
                 on_ground: self.on_ground.0,
             });
         }
@@ -191,7 +192,7 @@ impl UpdateEntityQueryItem<'_, '_> {
             if !properties.is_empty() {
                 writer.write_packet(&UpdateAttributesS2c {
                     entity_id,
-                    properties,
+                    properties: properties.into(),
                 });
             }
         }

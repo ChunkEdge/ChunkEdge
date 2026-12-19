@@ -60,6 +60,14 @@ impl PacketIoWriter {
     */
     pub(crate) async fn send_packet_raw(&mut self, frame: &PacketFrame) -> anyhow::Result<()> {
         let threshold = *self.threshold.read().await;
+        self.send_with_threshold(frame, threshold).await
+    }
+
+    pub(crate) async fn send_with_threshold(
+        &mut self,
+        frame: &PacketFrame,
+        threshold: CompressionThreshold,
+    ) -> anyhow::Result<()> {
         self.enc.set_compression(threshold);
 
         let id_varint = VarInt(frame.id);

@@ -5,4 +5,5 @@ use crate::Packet;
 pub struct TransferS2c<'a> {
     pub host: Bounded<&'a str, 32767>,
     pub port: VarInt,
+    pub properties: Vec<(&'a str, &'a str)>,
 }

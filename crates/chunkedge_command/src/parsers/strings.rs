@@ -1,5 +1,4 @@
 use bevy_derive::Deref;
-use chunkedge_server::protocol::packets::play::commands_s2c::StringArg;
 
 use super::Parser;
 use crate::parsers::{CommandArg, CommandArgParseError, ParseInput};
@@ -11,7 +10,7 @@ impl CommandArg for String {
     }
 
     fn display() -> Parser<'static> {
-        Parser::String(StringArg::SingleWord)
+        Parser::Word
     }
 }
 
@@ -31,7 +30,7 @@ impl CommandArg for GreedyString {
     }
 
     fn display() -> Parser<'static> {
-        Parser::String(StringArg::GreedyPhrase)
+        Parser::GreedyString
     }
 }
 
@@ -66,7 +65,7 @@ impl CommandArg for QuotableString {
     }
 
     fn display() -> Parser<'static> {
-        Parser::String(StringArg::QuotablePhrase)
+        Parser::QuotedString
     }
 }
 

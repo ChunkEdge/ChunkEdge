@@ -108,10 +108,10 @@ fn init_clients(
                     slot: EquipSlot::Head,
                     // The component itself does not actually play the sound,
                     // It just acts as a data marker.
-                    equip_sound: IdOr::Inline(SoundEventDefinition {
+                    equip_sound: Some(IdOr::Inline(SoundEventDefinition {
                         sound: ident!("minecraft:entity.arrow.hit").into(),
                         range: None,
-                    }),
+                    })),
                     model: None,
                     camera_overlay: None,
                     allowed_entities: None,
@@ -120,10 +120,10 @@ fn init_clients(
                     damage_on_hurt: false,
                     equip_on_interact: false,
                     can_be_sheared: false,
-                    shearing_sound: IdOr::Inline(SoundEventDefinition {
+                    shearing_sound: Some(IdOr::Inline(SoundEventDefinition {
                         sound: ident!("minecraft:item.shears.snip").into(),
                         range: None,
-                    }),
+                    })),
                 },
             ]),
         );
@@ -184,10 +184,10 @@ fn init_clients(
                 ItemComponent::Consumable {
                     consume_seconds: 3.0,
                     animation: ConsumableAnimation::Eat,
-                    sound: IdOr::Inline(SoundEventDefinition {
+                    sound: Some(IdOr::Inline(SoundEventDefinition {
                         sound: ident!("minecraft:block.anvil.use").into(),
                         range: None,
-                    }),
+                    })),
                     has_consume_particles: true,
                     effects: Vec::new(),
                 },

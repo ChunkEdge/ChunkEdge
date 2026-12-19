@@ -27,19 +27,11 @@ pub struct DeathLocation(pub Option<(Ident<String>, BlockPos)>);
 #[derive(Component, Copy, Clone, PartialEq, Eq, Default, Debug, Deref, DerefMut)]
 pub struct IsHardcore(pub bool);
 
-/// Hashed world seed used for biome noise.
-#[derive(Component, Copy, Clone, PartialEq, Eq, Default, Debug, Deref, DerefMut)]
-pub struct HashedSeed(pub u64);
-
 #[derive(Component, Copy, Clone, PartialEq, Eq, Default, Debug, Deref, DerefMut)]
 pub struct ReducedDebugInfo(pub bool);
 
 #[derive(Component, Copy, Clone, PartialEq, Eq, Debug, Deref, DerefMut)]
 pub struct HasRespawnScreen(pub bool);
-
-/// If the client is spawning into a debug world.
-#[derive(Component, Copy, Clone, PartialEq, Eq, Default, Debug, Deref, DerefMut)]
-pub struct IsDebug(pub bool);
 
 /// Changes the perceived horizon line (used for superflat worlds).
 #[derive(Component, Copy, Clone, PartialEq, Eq, Default, Debug, Deref, DerefMut)]
@@ -94,11 +86,9 @@ pub struct ClientSpawnQuery {
     pub is_hardcore: &'static mut IsHardcore,
     pub game_mode: &'static mut GameMode,
     pub prev_game_mode: &'static mut PrevGameMode,
-    pub hashed_seed: &'static mut HashedSeed,
     pub view_distance: &'static mut ViewDistance,
     pub reduced_debug_info: &'static mut ReducedDebugInfo,
     pub has_respawn_screen: &'static mut HasRespawnScreen,
-    pub is_debug: &'static mut IsDebug,
     pub is_flat: &'static mut IsFlat,
     pub death_loc: &'static mut DeathLocation,
     pub portal_cooldown: &'static mut PortalCooldown,
@@ -147,13 +137,11 @@ pub(super) fn initial_join(
             previous_game_mode: spawn.prev_game_mode.0.into(),
             dimension_names: Cow::Owned(dimension_names),
             dimension_name: Ident::new("overworld").unwrap(),
-            hashed_seed: spawn.hashed_seed.0 as i64,
             max_players: VarInt(0), // Ignored by clients.
             view_distance: VarInt(i32::from(spawn.view_distance.get())),
             simulation_distance: VarInt(16), // TODO.
             reduced_debug_info: spawn.reduced_debug_info.0,
             enable_respawn_screen: spawn.has_respawn_screen.0,
-            is_debug: spawn.is_debug.0,
             is_flat: spawn.is_flat.0,
             last_death_location,
             portal_cooldown: VarInt(spawn.portal_cooldown.0),
@@ -187,19 +175,15 @@ pub(super) fn respawn(
             &mut Client,
             &VisibleChunkLayer,
             &DeathLocation,
-            &HashedSeed,
             &GameMode,
             &PrevGameMode,
-            &IsDebug,
             &IsFlat,
         ),
         Changed<VisibleChunkLayer>,
     >,
     chunk_layers: Query<&ChunkLayer>,
 ) {
-    for (mut client, loc, death_loc, hashed_seed, game_mode, prev_game_mode, is_debug, is_flat) in
-        &mut clients
-    {
+    for (mut client, loc, death_loc, game_mode, prev_game_mode, is_flat) in &mut clients {
         if client.is_added() {
             // No need to respawn since we are sending the game join packet this tick.
             continue;
@@ -219,10 +203,8 @@ pub(super) fn respawn(
         client.write_packet(&RespawnS2c {
             dimension_type: VarInt(dimension_type.get_value().into()),
             dimension_name: Ident::new("overworld").unwrap(),
-            hashed_seed: hashed_seed.0,
             game_mode: *game_mode,
             previous_game_mode: prev_game_mode.0.into(),
-            is_debug: is_debug.0,
             is_flat: is_flat.0,
             last_death_location,
             portal_cooldown: VarInt(0), // TODO

@@ -17,4 +17,5 @@ pub struct LoginFinishedS2c<'a> {
     pub username: Bounded<&'a str, 16>,
     pub properties: Bounded<Cow<'a, [Property<&'a str>]>, 16>,
     pub session_id: Uuid,
+    pub options: super::ConnectionOptions,
 }

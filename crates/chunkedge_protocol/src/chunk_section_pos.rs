@@ -6,7 +6,7 @@ use chunkedge_binary::{Decode, Encode};
 use derive_more::From;
 use thiserror::Error;
 
-use crate::{BiomePos, BlockPos};
+use crate::BlockPos;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ChunkSectionPos {
@@ -57,16 +57,6 @@ impl From<BlockPos> for ChunkSectionPos {
             x: pos.x.div_euclid(16),
             y: pos.y.div_euclid(16),
             z: pos.z.div_euclid(16),
-        }
-    }
-}
-
-impl From<BiomePos> for ChunkSectionPos {
-    fn from(pos: BiomePos) -> Self {
-        Self {
-            x: pos.x.div_euclid(4),
-            y: pos.y.div_euclid(4),
-            z: pos.z.div_euclid(4),
         }
     }
 }

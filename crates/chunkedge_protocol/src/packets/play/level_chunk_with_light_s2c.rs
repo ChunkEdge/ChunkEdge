@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use chunkedge_binary::array::FixedArray;
-use chunkedge_binary::{Decode, Encode};
+use chunkedge_binary::{Bounded, Decode, Encode};
 use chunkedge_generated::block::BlockEntityKind;
 use chunkedge_nbt::Compound;
 
@@ -11,7 +11,7 @@ use crate::{ChunkPos, Packet, VariableBitSet};
 pub struct LevelChunkWithLightS2c<'a> {
     pub pos: ChunkPos,
     pub heightmaps: Cow<'a, [HeightMap]>,
-    pub blocks_and_biomes: &'a [u8],
+    pub blocks_and_biomes: Bounded<&'a [u8], 2097152>,
     pub block_entities: Cow<'a, [ChunkDataBlockEntity<'a>]>,
     pub sky_light_mask: Cow<'a, VariableBitSet>,
     pub block_light_mask: Cow<'a, VariableBitSet>,

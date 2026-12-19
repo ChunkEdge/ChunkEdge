@@ -154,11 +154,7 @@ pub trait Chunk {
     fn clear_block_entities(&mut self);
 
     /// Gets the biome at the provided position in this chunk. `x` and `z` are
-    /// in the range `0..4` while `y` is in the range `0..height / 4`.
-    ///
-    /// Note that biomes are 4x4x4 segments of a chunk, so the xyz arguments to
-    /// this method differ from those to [`Self::block_state`] and
-    /// [`Self::block_entity`].
+    /// in the range `0..16` while `y` is in the range `0..height`.
     ///
     /// # Panics
     ///
@@ -166,13 +162,9 @@ pub trait Chunk {
     #[track_caller]
     fn biome(&self, x: u32, y: u32, z: u32) -> BiomeId;
 
-    /// Sets the biome at the provided position in this chunk. The Previous
-    /// biome at the position is returned. `x` and `z` are in the range `0..4`
-    /// while `y` is in the range `0..height / 4`.
-    ///
-    /// Note that biomes are 4x4x4 segments of a chunk, so the xyz arguments to
-    /// this method differ from those to [`Self::block_state`] and
-    /// [`Self::block_entity`].
+    /// Sets the biome at the provided position in this chunk. The previous
+    /// biome at the position is returned. `x` and `z` are in the range `0..16`
+    /// while `y` is in the range `0..height`.
     ///
     /// # Panics
     ///
@@ -270,7 +262,7 @@ impl IntoBlock for BlockState {
 }
 
 pub(super) const SECTION_BLOCK_COUNT: usize = 16 * 16 * 16;
-pub(super) const SECTION_BIOME_COUNT: usize = 4 * 4 * 4;
+pub(super) const SECTION_BIOME_COUNT: usize = SECTION_BLOCK_COUNT;
 
 /// The maximum height of a chunk.
 pub const MAX_HEIGHT: u32 = 4096;
@@ -294,7 +286,7 @@ pub(super) fn check_block_oob(chunk: &impl Chunk, x: u32, y: u32, z: u32) {
 #[track_caller]
 pub(super) fn check_biome_oob(chunk: &impl Chunk, x: u32, y: u32, z: u32) {
     assert!(
-        x < 4 && y < chunk.height() / 4 && z < 4,
+        x < 16 && y < chunk.height() && z < 16,
         "chunk biome offsets of ({x}, {y}, {z}) are out of bounds"
     );
 }
@@ -330,8 +322,8 @@ mod tests {
             use chunkedge_registry::RegistryIdx;
 
             let biome = BiomeId::from_index(1);
-            chunk.set_biome(1, 4, 3, biome);
-            assert_eq!(chunk.biome(1, 4, 3), biome);
+            chunk.set_biome(1, 16, 3, biome);
+            assert_eq!(chunk.biome(1, 16, 3), biome);
             assert_eq!(chunk.biome(1, 0, 3), BiomeId::DEFAULT);
 
             assert_eq!(
@@ -391,7 +383,7 @@ mod tests {
     #[should_panic]
     fn chunk_debug_oob_4() {
         let mut chunk = UnloadedChunk::with_height(512);
-        chunk.set_biome(0, 0, 4, BiomeId::DEFAULT);
+        chunk.set_biome(0, 0, 16, BiomeId::DEFAULT);
     }
 
     #[cfg(debug_assertions)]
@@ -399,7 +391,7 @@ mod tests {
     #[should_panic]
     fn chunk_debug_oob_5() {
         let mut chunk = LoadedChunk::new(512);
-        chunk.set_biome(0, 0, 4, BiomeId::DEFAULT);
+        chunk.set_biome(0, 0, 16, BiomeId::DEFAULT);
     }
 
     #[cfg(debug_assertions)]

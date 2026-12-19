@@ -18,7 +18,9 @@ impl CommandArg for Vec2 {
     }
 
     fn display() -> Parser<'static> {
-        Parser::Vec2
+        Parser::Vec2 {
+            center_correct: true,
+        }
     }
 }
 

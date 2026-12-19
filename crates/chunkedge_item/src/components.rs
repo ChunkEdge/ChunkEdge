@@ -149,6 +149,7 @@ item_components! {
 
     /// Controls the visibility of the item's details.
     TooltipDisplay {
+        split_lines: bool,
         /// If true, the entire tooltip (including name) is hidden.
         hide_tooltip: bool,
         /// A list of Component IDs that should not show their info in the
@@ -190,7 +191,7 @@ item_components! {
         /// The visual pose the player takes (Eat, Drink, Block, etc.).
         animation: ConsumableAnimation,
         /// The sound played during and after consumption.
-        sound: IdOr<SoundEventDefinition>,
+        sound: Option<IdOr<SoundEventDefinition>>,
         /// Whether to spawn particle effects (like food crumbs) while using.
         has_consume_particles: bool,
         /// Status effects (like Poison or Speed) applied when consumption
@@ -247,7 +248,7 @@ item_components! {
         /// Which body slot this item fits into (Head, Chest, etc.).
         slot: EquipSlot,
         /// Sound played when the item is equipped.
-        equip_sound: IdOr<SoundEventDefinition>,
+        equip_sound: Option<IdOr<SoundEventDefinition>>,
         /// Reference to an equipment-specific model (like 3D armor).
         model: Option<Ident<String>>,
         /// Texture used when the player's camera is "inside" the item (like a
@@ -267,7 +268,7 @@ item_components! {
         /// Whether the item can be sheared off its wearer.
         can_be_sheared: bool,
         /// Sound played when the item is sheared off.
-        shearing_sound: IdOr<SoundEventDefinition>,
+        shearing_sound: Option<IdOr<SoundEventDefinition>>,
     },
 
     /// Items that can be used in an anvil to repair this item.
@@ -565,6 +566,8 @@ item_components! {
     SignTextBack(Box<SignText>),
     Waxed,
     CushionColor(DyeColor),
+    /// Registry identifier or inline dispenser behaviors encoded as NBT.
+    DispenseBehavior(Value),
 }
 
 impl ItemComponent {

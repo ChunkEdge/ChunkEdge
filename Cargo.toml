@@ -10,12 +10,12 @@ license.workspace = true
 keywords = ["minecraft", "gamedev", "server", "ecs"]
 categories = ["game-engines"]
 include = [
-  "/src",
-  "/benches",
-  "/examples",
-  "/docs",
-  "/README.md",
-  "/LICENSE.txt",
+    "/src",
+    "/benches",
+    "/examples",
+    "/docs",
+    "/README.md",
+    "/LICENSE.txt",
 ]
 
 [lints]
@@ -23,19 +23,19 @@ workspace = true
 
 [features]
 default = [
-  "advancement",
-  "anvil",
-  "boss_bar",
-  "command",
-  "equipment",
-  "inventory",
-  "log",
-  "network",
-  "player_list",
-  "scoreboard",
-  "testing",
-  "weather",
-  "world_border",
+    "advancement",
+    "anvil",
+    "boss_bar",
+    "command",
+    "equipment",
+    "inventory",
+    "log",
+    "network",
+    "player_list",
+    "scoreboard",
+    "testing",
+    "weather",
+    "world_border",
 ]
 advancement = ["dep:chunkedge_advancement"]
 anvil = ["dep:chunkedge_anvil"]
@@ -61,7 +61,7 @@ rand.workspace = true
 uuid.workspace = true
 chunkedge_advancement = { workspace = true, optional = true }
 chunkedge_anvil = { workspace = true, optional = true, features = [
-  "bevy_plugin",
+    "bevy_plugin",
 ] }
 chunkedge_binary.workspace = true
 chunkedge_boss_bar = { workspace = true, optional = true }
@@ -105,6 +105,18 @@ opt-level = 3
 [profile.dev]
 opt-level = 1
 
+# Temporary workaround. Our dev profile combines full debug info with
+# optimization, which can make compilation very slow. LLVM can get stuck
+# optimizing the match in for example Sound::from_ident. In a small test,
+# 2047 arms compile in about a second, but 2048 still hadn't finished after
+# 12 seconds. Commit a4c8b282 enabled dev optimizations to prevent timeouts
+# under load. To properly fix this, first, make the server and tests run
+# reliably in unoptimized debug builds. Then replace large generated matches
+# and similar lookups with sorted tables and binary search or some other
+# better architecture.
+[profile.dev.package.chunkedge_generated]
+opt-level = 0
+
 [profile.release]
 opt-level = 3
 lto = "fat"
@@ -136,7 +148,7 @@ base64 = "0.22.1"
 bevy_app = { version = "0.19.0", default-features = false }
 bevy_derive = "0.19.0"
 bevy_ecs = { version = "0.19.0", default-features = false, features = [
-  "multi_threaded",
+    "multi_threaded",
 ] }
 bevy_log = { version = "0.19.0" }
 bevy_mod_debugdump = { version = "0.16.0" }

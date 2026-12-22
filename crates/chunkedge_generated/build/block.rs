@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chunkedge_build_utils::{ident, rerun_if_changed};
 use heck::{ToPascalCase, ToShoutySnakeCase};
 use proc_macro2::TokenStream;
-use quote::{ToTokens, quote};
+use quote::quote;
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -24,16 +24,6 @@ struct Block {
     properties: Vec<Property>,
     default_state_id: u16,
     states: Vec<State>,
-}
-
-impl Block {
-    pub(crate) fn min_state_id(&self) -> u16 {
-        self.states.iter().map(|s| s.id).min().unwrap()
-    }
-
-    pub(crate) fn max_state_id(&self) -> u16 {
-        self.states.iter().map(|s| s.id).max().unwrap()
-    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -81,9 +71,46 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         block_entity_types,
     } = serde_json::from_str(include_str!("../extracted/blocks.json"))?;
 
-    let max_state_id = blocks.iter().map(|b| b.max_state_id()).max().unwrap();
+    let (block_kind_names, block_kind_variants): (Vec<_>, Vec<_>) = blocks
+        .iter()
+        .map(|block| (&block.name, ident(block.name.to_pascal_case())))
+        .unzip();
+    let block_kind_ids = blocks.iter().map(|block| block.id);
+    let default_states = blocks.iter().map(|block| block.default_state_id);
 
-    let state_count = usize::from(max_state_id) + 1;
+    // Both lookup tables and the property calculations rely on dense, ordered IDs.
+    let mut state_kinds = Vec::new();
+    for (index, block) in blocks.iter().enumerate() {
+        anyhow::ensure!(
+            usize::from(block.id) == index,
+            "expected block ID {index} for {}, got {}",
+            block.name,
+            block.id
+        );
+        anyhow::ensure!(
+            block
+                .states
+                .iter()
+                .any(|state| state.id == block.default_state_id),
+            "default state {} does not belong to {}",
+            block.default_state_id,
+            block.name
+        );
+        for state in &block.states {
+            anyhow::ensure!(
+                usize::from(state.id) == state_kinds.len(),
+                "expected state ID {} for {}, got {}",
+                state_kinds.len(),
+                block.name,
+                state.id
+            );
+            state_kinds.push(&block_kind_variants[index]);
+        }
+    }
+
+    let state_count = state_kinds.len();
+    anyhow::ensure!(state_count > 0, "missing block states");
+    let max_state_id = u16::try_from(state_count - 1)?;
     let word_count = state_count.div_ceil(64);
     let state_bitset = |matches: fn(&State) -> bool| {
         let mut words = vec![0_u64; word_count];
@@ -109,28 +136,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             quote! {
                 Self::#kind => #translation_key,
             }
-        })
-        .collect::<TokenStream>();
-
-    let state_to_kind_arms = blocks
-        .iter()
-        .map(|b| {
-            let name = ident(b.name.to_pascal_case());
-            let mut token_stream = TokenStream::new();
-
-            let min_id = b.min_state_id();
-            let max_id = b.max_state_id();
-
-            if min_id == max_id {
-                quote!(#min_id).to_tokens(&mut token_stream);
-            } else {
-                for id in min_id..max_id {
-                    quote!(#id | ).to_tokens(&mut token_stream);
-                }
-                quote!(#max_id).to_tokens(&mut token_stream);
-            }
-            quote!(=> BlockKind::#name,).to_tokens(&mut token_stream);
-            token_stream
         })
         .collect::<TokenStream>();
 
@@ -199,7 +204,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 .iter()
                 .map(|p| {
                     let prop_name = ident(p.name.to_pascal_case());
-                    let min_state_id = b.min_state_id();
+                    let min_state_id = b.states[0].id;
                     let product: u16 = b
                         .properties
                         .iter()
@@ -247,7 +252,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 .iter()
                 .map(|p| {
                     let prop_name = ident(p.name.to_pascal_case());
-                    let min_state_id = b.min_state_id();
+                    let min_state_id = b.states[0].id;
                     let product: u16 = b
                         .properties
                         .iter()
@@ -332,22 +337,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             })
         })
         .collect::<TokenStream>();
-
-    let kind_to_state_arms = blocks
-        .iter()
-        .map(|b| {
-            let kind = ident(b.name.to_pascal_case());
-            let state = ident(b.name.to_shouty_snake_case());
-            quote! {
-                BlockKind::#kind => BlockState::#state,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let (block_kind_names, block_kind_variants): (Vec<_>, Vec<_>) = blocks
-        .iter()
-        .map(|block| (&block.name, ident(block.name.to_pascal_case())))
-        .unzip();
 
     let block_kind_props_arms = blocks
         .iter()
@@ -492,6 +481,12 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
         pub struct BlockState(u16);
 
+        static STATE_KINDS: [BlockKind; #state_count] = {
+            use BlockKind::*;
+            [#(#state_kinds),*]
+        };
+        static DEFAULT_STATES: [BlockState; #block_kind_count] = [#(BlockState(#default_states)),*];
+
         static SHAPES: [Aabb; #shape_count] = [#(#shapes,)*];
         static SHAPE_LISTS: [&[u16]; #shape_list_count] = [#(#shape_lists,)*];
         static STATE_SHAPE_LISTS: [u16; #state_count] = [#(#state_shape_lists),*];
@@ -507,9 +502,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         impl BlockState {
             #[doc = "Returns the default block state for a given block type."]
             pub const fn from_kind(kind: BlockKind) -> Self {
-                match kind {
-                    #kind_to_state_arms
-                }
+                DEFAULT_STATES[kind.to_raw() as usize]
             }
 
             #[doc = "Constructs a block state from a raw block state ID."]
@@ -525,10 +518,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
             #[doc = "Returns the [`BlockKind`] of this block state."]
             pub const fn to_kind(self) -> BlockKind {
-                match self.0 {
-                    #state_to_kind_arms
-                    _ => unreachable!(),
-                }
+                STATE_KINDS[self.0 as usize]
             }
 
             #[doc = "Converts this block state to its underlying raw block state ID."]
@@ -644,8 +634,9 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
         #[doc = "An enumeration of all block kinds."]
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u16)]
         pub enum BlockKind {
-            #(#block_kind_variants,)*
+            #(#block_kind_variants = #block_kind_ids,)*
         }
 
         static BLOCK_KINDS_BY_NAME: phf::Map<&'static str, BlockKind> = phf::phf_map! {
@@ -725,7 +716,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 }
             }
 
-            #[doc = "Converts this block kind to its underlying raw block state ID."]
+            #[doc = "Converts this block kind to its underlying raw block kind ID."]
             #[doc = ""]
             #[doc = "The original block kind can be recovered with [`BlockKind::from_raw`]."]
             pub const fn to_raw(self) -> u16 {

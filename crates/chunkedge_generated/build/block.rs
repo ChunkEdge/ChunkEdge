@@ -82,13 +82,22 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let max_state_id = blocks.iter().map(|b| b.max_state_id()).max().unwrap();
 
-    let mut fluid_states = vec![0_u64; (usize::from(max_state_id) + 1).div_ceil(64)];
-    for state in blocks.iter().flat_map(|block| &block.states) {
-        if state.has_fluid {
-            fluid_states[usize::from(state.id) / 64] |= 1_u64 << (state.id % 64);
+    let word_count = (usize::from(max_state_id) + 1).div_ceil(64);
+    let state_bitset = |matches: fn(&State) -> bool| {
+        let mut words = vec![0_u64; word_count];
+        for state in blocks.iter().flat_map(|block| &block.states) {
+            if matches(state) {
+                words[usize::from(state.id) / 64] |= 1_u64 << (state.id % 64);
+            }
         }
-    }
-    let fluid_states_len = fluid_states.len();
+        words
+    };
+
+    let fluid_states = state_bitset(|s| s.has_fluid);
+    let opaque_states = state_bitset(|s| s.opaque);
+    let replaceable_states = state_bitset(|s| s.replaceable);
+    let motion_blocking_states = state_bitset(|s| s.blocks_motion);
+    let motion_blocking_no_leaves_states = state_bitset(|s| s.blocks_motion_no_leaves);
 
     let kind_to_translation_key_arms = blocks
         .iter()
@@ -133,57 +142,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                     #id => #luminance,
                 }
             })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_opaque_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().filter(|s| !s.opaque).map(|s| {
-                let id = s.id;
-                quote! {
-                    #id => false,
-                }
-            })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_replaceable_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().filter(|s| s.replaceable).map(|s| {
-                let id = s.id;
-                quote! {
-                    #id => true,
-                }
-            })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_blocks_motion_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().filter(|s| s.blocks_motion).map(|s| {
-                let id = s.id;
-                quote! {
-                    #id => true,
-                }
-            })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_blocks_motion_no_leaves_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states
-                .iter()
-                .filter(|s| s.blocks_motion_no_leaves)
-                .map(|s| {
-                    let id = s.id;
-                    quote! {
-                        #id => true,
-                    }
-                })
         })
         .collect::<TokenStream>();
 
@@ -615,7 +573,13 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#shapes,)*
         ];
 
-        static FLUID_STATES: [u64; #fluid_states_len] = [#(#fluid_states),*];
+        // Keep one shared copy of each table even in unoptimized builds.
+        type StateBitset = [u64; #word_count];
+        static FLUID_STATES: StateBitset = [#(#fluid_states),*];
+        static OPAQUE_STATES: StateBitset = [#(#opaque_states),*];
+        static REPLACEABLE_STATES: StateBitset = [#(#replaceable_states),*];
+        static MOTION_BLOCKING_STATES: StateBitset = [#(#motion_blocking_states),*];
+        static MOTION_BLOCKING_NO_LEAVES_STATES: StateBitset = [#(#motion_blocking_no_leaves_states),*];
 
         impl BlockState {
             #[doc = "Returns the default block state for a given block type."]
@@ -703,37 +667,29 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 matches!(self.to_kind(), BlockKind::Water | BlockKind::Lava)
             }
 
+            const fn in_bitset(self, states: &StateBitset) -> bool {
+                states[self.0 as usize / 64] & (1_u64 << (self.0 % 64)) != 0
+            }
+
             #[doc = "Whether this block state's fluid state is non-empty, including aquatic plants and waterlogged blocks."]
             pub const fn has_fluid(self) -> bool {
-                FLUID_STATES[self.0 as usize / 64] & (1_u64 << (self.0 % 64)) != 0
+                self.in_bitset(&FLUID_STATES)
             }
 
             pub const fn is_opaque(self) -> bool {
-                match self.0 {
-                    #state_to_opaque_arms
-                    _ => true,
-                }
+                self.in_bitset(&OPAQUE_STATES)
             }
 
             pub const fn is_replaceable(self) -> bool {
-                match self.0 {
-                    #state_to_replaceable_arms
-                    _ => false,
-                }
+                self.in_bitset(&REPLACEABLE_STATES)
             }
 
             pub const fn blocks_motion(self) -> bool {
-                match self.0 {
-                    #state_to_blocks_motion_arms
-                    _ => false,
-                }
+                self.in_bitset(&MOTION_BLOCKING_STATES)
             }
 
             pub const fn blocks_motion_no_leaves(self) -> bool {
-                match self.0 {
-                    #state_to_blocks_motion_no_leaves_arms
-                    _ => false,
-                }
+                self.in_bitset(&MOTION_BLOCKING_NO_LEAVES_STATES)
             }
 
             pub fn collision_shapes(self) -> impl ExactSizeIterator<Item = Aabb> + FusedIterator + Clone {

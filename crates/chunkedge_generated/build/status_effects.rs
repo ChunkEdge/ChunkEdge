@@ -141,6 +141,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|effect| {
             (
+                // TODO: put the full resource identifier in the extracted JSON.
                 format!("minecraft:{}", effect.name),
                 ident(effect.name.to_pascal_case()),
             )

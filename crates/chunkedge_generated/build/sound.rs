@@ -45,6 +45,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|sound| {
             (
+                // TODO: put the full resource identifier in the extracted JSON.
                 format!("minecraft:{}", sound.name),
                 ident(sound.name.to_pascal_case()),
             )

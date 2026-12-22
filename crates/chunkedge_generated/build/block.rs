@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chunkedge_build_utils::{ident, rerun_if_changed};
 use heck::{ToPascalCase, ToShoutySnakeCase};
@@ -82,7 +83,8 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let max_state_id = blocks.iter().map(|b| b.max_state_id()).max().unwrap();
 
-    let word_count = (usize::from(max_state_id) + 1).div_ceil(64);
+    let state_count = usize::from(max_state_id) + 1;
+    let word_count = state_count.div_ceil(64);
     let state_bitset = |matches: fn(&State) -> bool| {
         let mut words = vec![0_u64; word_count];
         for state in blocks.iter().flat_map(|block| &block.states) {
@@ -162,18 +164,29 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let shape_count = shapes.len();
 
-    let state_to_collision_shapes_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().map(|s| {
-                let id = s.id;
-                let collision_shapes = &s.collision_shapes;
-                quote! {
-                    #id => &[#(#collision_shapes),*],
-                }
-            })
-        })
-        .collect::<TokenStream>();
+    // Share identical ordered lists of shape indices across block states.
+    let mut list_ids = BTreeMap::new();
+    let mut shape_lists = Vec::new();
+    let mut state_shape_lists = vec![0_u16; state_count];
+    for state in blocks.iter().flat_map(|block| &block.states) {
+        let indices = state.collision_shapes.as_slice();
+        let list_id = match list_ids.entry(indices) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                anyhow::ensure!(
+                    indices.iter().all(|&i| usize::from(i) < shape_count),
+                    "invalid collision shape index for block state {}",
+                    state.id
+                );
+                let id = u16::try_from(shape_lists.len())?;
+                shape_lists.push(quote! { &[#(#indices),*] });
+                entry.insert(id);
+                id
+            }
+        };
+        state_shape_lists[usize::from(state.id)] = list_id;
+    }
+    let shape_list_count = shape_lists.len();
 
     let get_arms = blocks
         .iter()
@@ -479,9 +492,9 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
         pub struct BlockState(u16);
 
-        static SHAPES: &[Aabb; #shape_count] = &[
-            #(#shapes,)*
-        ];
+        static SHAPES: [Aabb; #shape_count] = [#(#shapes,)*];
+        static SHAPE_LISTS: [&[u16]; #shape_list_count] = [#(#shape_lists,)*];
+        static STATE_SHAPE_LISTS: [u16; #state_count] = [#(#state_shape_lists),*];
 
         // Keep one shared copy of each table even in unoptimized builds.
         type StateBitset = [u64; #word_count];
@@ -603,12 +616,8 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             }
 
             pub fn collision_shapes(self) -> impl ExactSizeIterator<Item = Aabb> + FusedIterator + Clone {
-                let shape_idxs: &'static [u16] = match self.0 {
-                    #state_to_collision_shapes_arms
-                    _ => &[],
-                };
-
-                shape_idxs.into_iter().map(|idx| SHAPES[*idx as usize])
+                let list_id = STATE_SHAPE_LISTS[self.0 as usize];
+                SHAPE_LISTS[list_id as usize].iter().map(|&idx| SHAPES[idx as usize])
             }
 
             pub const fn luminance(self) -> u8 {

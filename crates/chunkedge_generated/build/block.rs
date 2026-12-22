@@ -615,6 +615,8 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#shapes,)*
         ];
 
+        static FLUID_STATES: [u64; #fluid_states_len] = [#(#fluid_states),*];
+
         impl BlockState {
             #[doc = "Returns the default block state for a given block type."]
             pub const fn from_kind(kind: BlockKind) -> Self {
@@ -703,7 +705,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
             #[doc = "Whether this block state's fluid state is non-empty, including aquatic plants and waterlogged blocks."]
             pub const fn has_fluid(self) -> bool {
-                const FLUID_STATES: [u64; #fluid_states_len] = [#(#fluid_states),*];
                 FLUID_STATES[self.0 as usize / 64] & (1_u64 << (self.0 % 64)) != 0
             }
 

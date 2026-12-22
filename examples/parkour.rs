@@ -111,7 +111,7 @@ fn reset_clients(
 
             // Init chunks.
             for pos in ChunkView::new(START_POS.into(), VIEW_DIST).iter() {
-                layer.insert_chunk(pos, UnloadedChunk::new());
+                layer.chunk_entry(pos).or_default();
             }
 
             state.score = 0;

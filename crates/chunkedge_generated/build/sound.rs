@@ -17,29 +17,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let sound_count = sounds.len();
 
-    let sound_from_raw_id_arms = sounds
-        .iter()
-        .map(|sound| {
-            let id = &sound.id;
-            let name = ident(sound.name.to_pascal_case());
-
-            quote! {
-                #id => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let sound_to_raw_id_arms = sounds
-        .iter()
-        .map(|sound| {
-            let id = &sound.id;
-            let name = ident(sound.name.to_pascal_case());
-
-            quote! {
-                Self::#name => #id,
-            }
-        })
-        .collect::<TokenStream>();
+    let sound_ids = crate::registry_ids("sound", sounds.iter().map(|sound| sound.id))?;
 
     let (sound_names, sound_variants): (Vec<_>, Vec<_>) = sounds
         .iter()
@@ -58,30 +36,28 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
         #[doc = "Represents a sound from the game"]
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u16)]
         pub enum Sound {
-            #(#sound_variants,)*
+            #(#sound_variants = #sound_ids,)*
         }
 
         static SOUNDS_BY_IDENT: phf::Map<&'static str, Sound> = phf::phf_map! {
             #(#sound_names => Sound::#sound_variants,)*
         };
 
+        static SOUNDS_BY_ID: [Sound; #sound_count] = Sound::ALL;
+
         impl Sound {
             #[doc = "Constructs a sound from a raw sound ID."]
             #[doc = ""]
             #[doc = "If the given ID is invalid, `None` is returned."]
             pub const fn from_raw(id: u16) -> Option<Self> {
-                match id {
-                    #sound_from_raw_id_arms
-                    _ => None
-                }
+                crate::registry_id::lookup(&SOUNDS_BY_ID, id as u32)
             }
 
             #[doc = "Gets the raw sound ID from the sound"]
             pub const fn to_raw(self) -> u16 {
-                match self {
-                    #sound_to_raw_id_arms
-                }
+                self as u16
             }
 
             /// Construct a sound from its identifier.

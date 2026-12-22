@@ -28,7 +28,7 @@ struct Block {
 
 #[derive(Deserialize, Clone, Debug)]
 struct BlockEntityKind {
-    id: u32,
+    id: u8,
     ident: String,
     name: String,
 }
@@ -75,18 +75,12 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|block| (&block.name, ident(block.name.to_pascal_case())))
         .unzip();
-    let block_kind_ids = blocks.iter().map(|block| block.id);
+    let block_kind_ids = crate::registry_ids("block", blocks.iter().map(|block| block.id))?;
     let default_states = blocks.iter().map(|block| block.default_state_id);
 
     // Both lookup tables and the property calculations rely on dense, ordered IDs.
     let mut state_kinds = Vec::new();
     for (index, block) in blocks.iter().enumerate() {
-        anyhow::ensure!(
-            usize::from(block.id) == index,
-            "expected block ID {index} for {}, got {}",
-            block.name,
-            block.id
-        );
         anyhow::ensure!(
             block
                 .states
@@ -376,18 +370,11 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let block_kind_from_raw_arms = blocks
-        .iter()
-        .map(|block| {
-            let name = ident(block.name.to_pascal_case());
-            let id = block.id;
-
-            quote! {
-                #id => Some(BlockKind::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
+    let block_entity_count = block_entity_types.len();
+    let block_entity_ids = crate::registry_ids(
+        "block entity",
+        block_entity_types.iter().map(|entity| entity.id),
+    )?;
     let (block_entity_idents, block_entity_variants): (Vec<_>, Vec<_>) = block_entity_types
         .iter()
         .map(|entity| (&entity.ident, ident(entity.name.to_pascal_case())))
@@ -398,30 +385,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             entity.name, entity.id
         )
     });
-
-    let block_entity_kind_from_id_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let id = block_entity.id;
-            let name = ident(block_entity.name.to_pascal_case());
-
-            quote! {
-                #id => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_to_id_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let id = block_entity.id;
-            let name = ident(block_entity.name.to_pascal_case());
-
-            quote! {
-                Self::#name => #id,
-            }
-        })
-        .collect::<TokenStream>();
 
     let block_kind_count = blocks.len();
 
@@ -643,6 +606,8 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#block_kind_names => BlockKind::#block_kind_variants,)*
         };
 
+        static BLOCK_KINDS_BY_ID: [BlockKind; #block_kind_count] = BlockKind::ALL;
+
         impl BlockKind {
             /// Construct a block kind from its `snake_case` name.
             ///
@@ -710,10 +675,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #[doc = ""]
             #[doc = "If the given ID is invalid, `None` is returned."]
             pub const fn from_raw(id: u16) -> Option<Self> {
-                match id {
-                    #block_kind_from_raw_arms
-                    _ => None,
-                }
+                crate::registry_id::lookup(&BLOCK_KINDS_BY_ID, id as u32)
             }
 
             #[doc = "Converts this block kind to its underlying raw block kind ID."]
@@ -848,29 +810,28 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         }
 
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u8)]
         pub enum BlockEntityKind {
             #(
                 #[doc = #block_entity_docs]
-                #block_entity_variants,
+                #block_entity_variants = #block_entity_ids,
             )*
         }
+
+        static BLOCK_ENTITIES_BY_ID: [BlockEntityKind; #block_entity_count] =
+            [#(BlockEntityKind::#block_entity_variants,)*];
 
         static BLOCK_ENTITIES_BY_IDENT: phf::Map<&'static str, BlockEntityKind> = phf::phf_map! {
             #(#block_entity_idents => BlockEntityKind::#block_entity_variants,)*
         };
 
         impl BlockEntityKind {
-            pub const fn from_id(num: u32) -> Option<Self> {
-                match num {
-                    #block_entity_kind_from_id_arms
-                    _ => None
-                }
+            pub const fn from_id(id: u32) -> Option<Self> {
+                crate::registry_id::lookup(&BLOCK_ENTITIES_BY_ID, id)
             }
 
             pub const fn id(self) -> u32 {
-                match self {
-                    #block_entity_kind_to_id_arms
-                }
+                self as u32
             }
 
             pub fn from_ident(ident: Ident<&str>) -> Option<Self> {

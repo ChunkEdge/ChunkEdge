@@ -341,4 +341,4 @@ zero_sized_map_values = "warn"
 unescaped_backticks = "warn"
 
 [package.metadata.cargo-machete]
-ignored = ["chunkedge_ident_macros"]
+ignored = ["chunkedge_ident_macros", "phf"]

@@ -56,6 +56,39 @@ pub struct LoadedChunk {
     cached_init_packets: Mutex<Vec<u8>>,
 }
 
+/// One-based heights relative to the chunk bottom. Zero means no match.
+struct Heightmaps {
+    /// The `WORLD_SURFACE` heightmap for this chunk, which stores the
+    /// height of the highest non-air block in each column.
+    ///
+    /// `WORLD_SURFACE` cosiders:
+    ///
+    /// All blocks other than air, cave air and void air. To determine if a
+    /// beacon beam is obstructed.
+    ///
+    /// [Minecraft Wiki `WORLD_SURFACE`](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Heightmap_structure:~:text=WORLD%5FSURFACE)
+    world_surface: [u32; 16 * 16],
+    /// The `MOTION_BLOCKING` heightmap for this chunk, which stores
+    /// the height of the highest non motion-blocking block in each column.
+    ///
+    /// `MOTION_BLOCKING` considers:
+    ///
+    /// "Solid" blocks, except bamboo saplings and cactuses; fluids. To
+    /// determine where to display rain and snow.
+    ///
+    /// [Minecraft Wiki `MOTION_BLOCKING`](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Heightmap_structure:~:text=MOTION%5FBLOCKING)
+    motion_blocking: [u32; 16 * 16],
+    /// The `MOTION_BLOCKING_NO_LEAVES` heightmap for this chunk,
+    /// which stores the height of the highest non motion-blocking and non-leaf
+    /// block in each column.
+    ///
+    /// `MOTION_BLOCKING_NO_LEAVES` is the same as `MOTION_BLOCKING`, but also
+    /// considers leaf blocks to be non-blocking.
+    ///
+    /// [Minecraft Wiki `MOTION_BLOCKING_NO_LEAVES`](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Heightmap_structure:~:text=MOTION%5FBLOCKING%5FNO%5FLEAVES)
+    motion_blocking_no_leaves: [u32; 16 * 16],
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Section {
     block_states: BlockStateContainer,
@@ -355,98 +388,73 @@ impl LoadedChunk {
         self.assert_no_changes();
     }
 
-    /// Generates the `MOTION_BLOCKING` heightmap for this chunk, which stores
-    /// the height of the highest non motion-blocking block in each column.
-    ///
-    /// `MOTION_BLOCKING` considers:
-    ///
-    /// "Solid" blocks, except bamboo saplings and cactuses; fluids. To
-    /// determine where to display rain and snow.
-    ///
-    /// [Minecraft Wiki `MOTION_BLOCKING`](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Heightmap_structure:~:text=MOTION%5FBLOCKING)
-    pub(crate) fn motion_blocking(&self) -> [u32; 16 * 16] {
-        self.build_heightmap(Self::is_motion_blocking_occupied)
-    }
-
-    /// Generates the `MOTION_BLOCKING_NO_LEAVES` heightmap for this chunk,
-    /// which stores the height of the highest non motion-blocking and non-leaf
-    /// block in each column.
-    ///
-    /// `MOTION_BLOCKING_NO_LEAVES` is the same as `MOTION_BLOCKING`, but also
-    /// considers leaf blocks to be non-blocking.
-    ///
-    /// [Minecraft Wiki `MOTION_BLOCKING_NO_LEAVES`](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Heightmap_structure:~:text=MOTION%5FBLOCKING%5FNO%5FLEAVES)
-    pub(crate) fn motion_blocking_no_leaves(&self) -> [u32; 16 * 16] {
-        self.build_heightmap(Self::is_motion_blocking_no_leaves_occupied)
-    }
-
-    /// Generates the `WORLD_SURFACE` heightmap for this chunk, which stores the
-    /// height of the highest non-air block in each column.
-    ///
-    /// `WORLD_SURFACE` cosiders:
-    ///
-    /// All blocks other than air, cave air and void air. To determine if a
-    /// beacon beam is obstructed.
-    ///
-    /// [Minecraft Wiki `WORLD_SURFACE`](https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Heightmap_structure:~:text=WORLD%5FSURFACE)
-    pub(crate) fn world_surface(&self) -> [u32; 16 * 16] {
-        self.build_heightmap(|state| !state.is_air())
-    }
-
-    /// Generates a heightmap for this chunk using the provided predicate.
-    ///
-    /// The lowest value of the heightmap is 0, which means that there are no
-    /// blocks matching the predicate in the column. Since 0 is reserved for
-    /// this case, the heightmap values are 1-indexed. A value of 1 means that
-    /// the heightmap has the lowest possible height given by
-    /// [`DimensionType::min_y`]. Note that blocks cannot be placed at `min_y -
-    /// 1`.
-    ///
-    /// [`DimensionType::min_y`]: chunkedge_registry::dimension_type::DimensionType::min_y
-    pub(crate) fn build_heightmap(
-        &self,
-        mut is_occupied: impl FnMut(BlockState) -> bool,
-    ) -> [u32; 16 * 16] {
-        let mut heightmap = [0; 16 * 16];
+    /// Scan each column once, recording the first match for each heightmap.
+    fn build_heightmaps(&self) -> Heightmaps {
+        let mut maps = Heightmaps {
+            world_surface: [0; 256],
+            motion_blocking: [0; 256],
+            motion_blocking_no_leaves: [0; 256],
+        };
+        let mut remaining = 256;
 
         for (section_y, section) in self.sections.iter().enumerate().rev() {
             let base_y = section_y as u32 * 16;
             if let PalettedContainer::Single(state) = &section.block_states {
-                if !is_occupied(*state) {
+                if state.is_air() {
                     continue;
                 }
 
-                // A fully occupied section allows us to know the height of all remaining columns
-                for height in &mut heightmap {
-                    if *height == 0 {
-                        *height = base_y + 16;
+                // Only the top layer of a uniform section can contribute.
+                let fill = |map: &mut [u32; 256]| {
+                    for height in map {
+                        if *height == 0 {
+                            *height = base_y + 16;
+                        }
                     }
+                };
+                fill(&mut maps.world_surface);
+                if state.blocks_motion() || state.has_fluid() {
+                    fill(&mut maps.motion_blocking);
                 }
-                break;
+                if state.blocks_motion_no_leaves() || state.has_fluid() {
+                    fill(&mut maps.motion_blocking_no_leaves);
+                    break;
+                }
+                continue;
             }
 
-            for (column, height) in heightmap.iter_mut().enumerate() {
-                if *height != 0 {
+            for column in 0..256 {
+                // A match for the strictest map also satisfies the other two.
+                if maps.motion_blocking_no_leaves[column] != 0 {
                     continue;
                 }
                 for y in (0..16).rev() {
-                    if is_occupied(section.block_states.get(column + y * 16 * 16)) {
-                        *height = base_y + y as u32 + 1;
+                    let state = section.block_states.get(column + y * 16 * 16);
+                    if state.is_air() {
+                        continue;
+                    }
+
+                    let height = base_y + y as u32 + 1;
+                    if maps.world_surface[column] == 0 {
+                        maps.world_surface[column] = height;
+                    }
+                    let fluid = state.has_fluid();
+                    if maps.motion_blocking[column] == 0 && (state.blocks_motion() || fluid) {
+                        maps.motion_blocking[column] = height;
+                    }
+                    if state.blocks_motion_no_leaves() || fluid {
+                        maps.motion_blocking_no_leaves[column] = height;
+                        remaining -= 1;
+                        if remaining == 0 {
+                            return maps;
+                        }
                         break;
                     }
                 }
             }
         }
 
-        heightmap
-    }
-
-    fn is_motion_blocking_occupied(state: BlockState) -> bool {
-        state.blocks_motion() || state.has_fluid()
-    }
-
-    fn is_motion_blocking_no_leaves_occupied(state: BlockState) -> bool {
-        state.blocks_motion_no_leaves() || state.has_fluid()
+        maps
     }
 
     /// Encodes a given heightmap into the packed long-array format used in
@@ -507,9 +515,11 @@ impl LoadedChunk {
         let mut init_packets = self.cached_init_packets.lock();
 
         if init_packets.is_empty() {
-            let world_surface = self.world_surface();
-            let motion_blocking = self.motion_blocking();
-            let motion_blocking_no_leaves = self.motion_blocking_no_leaves();
+            let Heightmaps {
+                world_surface,
+                motion_blocking,
+                motion_blocking_no_leaves,
+            } = self.build_heightmaps();
             let world_height = self.height();
 
             let heightmaps = vec![
@@ -968,26 +978,44 @@ mod tests {
     }
 
     #[test]
-    fn heightmap_skips_uniform_sections() {
+    fn heightmaps_handle_uniform_sections() {
         let mut chunk = LoadedChunk::new(64);
-        let mut checks = 0;
-        let empty = chunk.build_heightmap(|state| {
-            checks += 1;
-            !state.is_air()
-        });
-        assert_eq!(empty, [0; 256]);
-        assert_eq!(checks, 4);
+        let empty = chunk.build_heightmaps();
+        assert_eq!(empty.world_surface, [0; 256]);
+        assert_eq!(empty.motion_blocking, [0; 256]);
+        assert_eq!(empty.motion_blocking_no_leaves, [0; 256]);
 
         chunk.fill_block_state_section(0, BlockState::STONE);
         chunk.fill_block_state_section(2, BlockState::OAK_LEAVES);
         chunk.set_block_state(3, 48, 7, BlockState::STONE);
 
+        let maps = chunk.build_heightmaps();
         let mut expected = [48; 256];
         expected[heightmap_idx(3, 7)] = 49;
-        assert_eq!(chunk.world_surface(), expected);
+        assert_eq!(maps.world_surface, expected);
+        assert_eq!(maps.motion_blocking, expected);
         let mut expected = [16; 256];
         expected[heightmap_idx(3, 7)] = 49;
-        assert_eq!(chunk.motion_blocking_no_leaves(), expected);
+        assert_eq!(maps.motion_blocking_no_leaves, expected);
+    }
+
+    #[test]
+    fn heightmaps_resolve_independently_across_sections() {
+        let mut chunk = LoadedChunk::new(64);
+        chunk.set_block_state(3, 48, 7, BlockState::DANDELION);
+        chunk.set_block_state(3, 47, 7, BlockState::OAK_LEAVES);
+        chunk.set_block_state(3, 0, 7, BlockState::WATER);
+        chunk.set_block_state(7, 31, 3, BlockState::OAK_LEAVES);
+
+        let maps = chunk.build_heightmaps();
+        let column = heightmap_idx(3, 7);
+        assert_eq!(maps.world_surface[column], 49);
+        assert_eq!(maps.motion_blocking[column], 48);
+        assert_eq!(maps.motion_blocking_no_leaves[column], 1);
+        let leaves = heightmap_idx(7, 3);
+        assert_eq!(maps.world_surface[leaves], 32);
+        assert_eq!(maps.motion_blocking[leaves], 32);
+        assert_eq!(maps.motion_blocking_no_leaves[leaves], 0);
     }
 
     #[test]
@@ -995,7 +1023,7 @@ mod tests {
         let mut chunk = LoadedChunk::new(512);
         chunk.set_block_state(0, 511, 0, BlockState::STONE);
 
-        let motion_blocking = chunk.motion_blocking();
+        let motion_blocking = chunk.build_heightmaps().motion_blocking;
         assert_eq!(motion_blocking[heightmap_idx(0, 0)], 512);
 
         let encoded = LoadedChunk::encode_heightmap(&motion_blocking, chunk.height());

@@ -81,6 +81,7 @@ chunkedge_server.workspace = true
 chunkedge_text.workspace = true
 chunkedge_weather = { workspace = true, optional = true }
 chunkedge_world_border = { workspace = true, optional = true }
+phf.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
@@ -186,6 +187,7 @@ ordered-float = "5.3.0"
 parking_lot = "0.12.3"
 paste = "1.0.15"
 petgraph = "0.8.3"
+phf = { version = "0.14.0", features = ["macros"] }
 pretty_assertions = "1.4.1"
 proc-macro2 = "1.0.86"
 quote = "1.0.37"

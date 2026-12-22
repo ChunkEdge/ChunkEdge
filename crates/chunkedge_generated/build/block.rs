@@ -331,32 +331,10 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let block_kind_variants = blocks
+    let (block_kind_names, block_kind_variants): (Vec<_>, Vec<_>) = blocks
         .iter()
-        .map(|b| ident(b.name.to_pascal_case()))
-        .collect::<Vec<_>>();
-
-    let block_kind_from_str_arms = blocks
-        .iter()
-        .map(|b| {
-            let name = &b.name;
-            let name_ident = ident(name.to_pascal_case());
-            quote! {
-                #name => Some(BlockKind::#name_ident),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_kind_to_str_arms = blocks
-        .iter()
-        .map(|b| {
-            let name = &b.name;
-            let name_ident = ident(name.to_pascal_case());
-            quote! {
-                BlockKind::#name_ident => #name,
-            }
-        })
-        .collect::<TokenStream>();
+        .map(|block| (&block.name, ident(block.name.to_pascal_case())))
+        .unzip();
 
     let block_kind_props_arms = blocks
         .iter()
@@ -408,20 +386,16 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let block_entity_kind_variants = block_entity_types
+    let (block_entity_idents, block_entity_variants): (Vec<_>, Vec<_>) = block_entity_types
         .iter()
-        .map(|block_entity| {
-            let name = ident(block_entity.name.to_pascal_case());
-            let doc = format!(
-                "The block entity type `{}` (ID {}).",
-                block_entity.name, block_entity.id
-            );
-            quote! {
-                #[doc = #doc]
-                #name,
-            }
-        })
-        .collect::<TokenStream>();
+        .map(|entity| (&entity.ident, ident(entity.name.to_pascal_case())))
+        .unzip();
+    let block_entity_docs = block_entity_types.iter().map(|entity| {
+        format!(
+            "The block entity type `{}` (ID {}).",
+            entity.name, entity.id
+        )
+    });
 
     let block_entity_kind_from_id_arms = block_entity_types
         .iter()
@@ -447,30 +421,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let block_entity_kind_from_ident_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let name = ident(block_entity.name.to_pascal_case());
-            let ident = &block_entity.ident;
-
-            quote! {
-                #ident => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_to_ident_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let name = ident(block_entity.name.to_pascal_case());
-            let ident = &block_entity.ident;
-
-            quote! {
-                Self::#name => ident!(#ident),
-            }
-        })
-        .collect::<TokenStream>();
-
     let block_kind_count = blocks.len();
 
     let prop_names = blocks
@@ -482,26 +432,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|&name| ident(name.to_pascal_case()))
         .collect::<Vec<_>>();
-
-    let prop_name_from_str_arms = prop_names
-        .iter()
-        .map(|&name| {
-            let ident = ident(name.to_pascal_case());
-            quote! {
-                #name => Some(PropName::#ident),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let prop_name_to_str_arms = prop_names
-        .iter()
-        .map(|&name| {
-            let ident = ident(name.to_pascal_case());
-            quote! {
-                PropName::#ident => #name,
-            }
-        })
-        .collect::<TokenStream>();
 
     let prop_name_count = prop_names.len();
 
@@ -515,26 +445,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|val| ident(val.to_pascal_case()))
         .collect::<Vec<_>>();
-
-    let prop_value_from_str_arms = prop_values
-        .iter()
-        .map(|val| {
-            let ident = ident(val.to_pascal_case());
-            quote! {
-                #val => Some(PropValue::#ident),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let prop_value_to_str_arms = prop_values
-        .iter()
-        .map(|val| {
-            let ident = ident(val.to_pascal_case());
-            quote! {
-                PropValue::#ident => #val,
-            }
-        })
-        .collect::<TokenStream>();
 
     let prop_value_from_u16_arms = prop_values
         .iter()
@@ -729,21 +639,22 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#block_kind_variants,)*
         }
 
+        static BLOCK_KINDS_BY_NAME: phf::Map<&'static str, BlockKind> = phf::phf_map! {
+            #(#block_kind_names => BlockKind::#block_kind_variants,)*
+        };
+
         impl BlockKind {
             /// Construct a block kind from its `snake_case` name.
             ///
             /// Returns `None` if the name is invalid.
             pub fn from_str(name: &str) -> Option<Self> {
-                match name {
-                    #block_kind_from_str_arms
-                    _ => None
-                }
+                BLOCK_KINDS_BY_NAME.get(name).copied()
             }
 
             /// Get the `snake_case` name of this block kind.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #block_kind_to_str_arms
+                    #(Self::#block_kind_variants => #block_kind_names,)*
                 }
             }
 
@@ -837,22 +748,22 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#prop_name_variants,)*
         }
 
+        static PROP_NAMES: phf::Map<&'static str, PropName> = phf::phf_map! {
+            #(#prop_names => PropName::#prop_name_variants,)*
+        };
+
         impl PropName {
             /// Construct a property name from its `snake_case` name.
             ///
             /// Returns `None` if the given name is not valid.
             pub fn from_str(name: &str) -> Option<Self> {
-                // TODO: match on str in const fn.
-                match name {
-                    #prop_name_from_str_arms
-                    _ => None,
-                }
+                PROP_NAMES.get(name).copied()
             }
 
             /// Get the `snake_case` name of this property name.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #prop_name_to_str_arms
+                    #(Self::#prop_name_variants => #prop_names,)*
                 }
             }
 
@@ -868,21 +779,22 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#prop_value_variants,)*
         }
 
+        static PROP_VALUES: phf::Map<&'static str, PropValue> = phf::phf_map! {
+            #(#prop_values => PropValue::#prop_value_variants,)*
+        };
+
         impl PropValue {
             /// Construct a property value from its `snake_case` name.
             ///
             /// Returns `None` if the given name is not valid.
             pub fn from_str(name: &str) -> Option<Self> {
-                match name {
-                    #prop_value_from_str_arms
-                    _ => None,
-                }
+                PROP_VALUES.get(name).copied()
             }
 
             /// Get the `snake_case` name of this property value.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #prop_value_to_str_arms
+                    #(Self::#prop_value_variants => #prop_values,)*
                 }
             }
 
@@ -937,8 +849,15 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
         pub enum BlockEntityKind {
-            #block_entity_kind_variants
+            #(
+                #[doc = #block_entity_docs]
+                #block_entity_variants,
+            )*
         }
+
+        static BLOCK_ENTITIES_BY_IDENT: phf::Map<&'static str, BlockEntityKind> = phf::phf_map! {
+            #(#block_entity_idents => BlockEntityKind::#block_entity_variants,)*
+        };
 
         impl BlockEntityKind {
             pub const fn from_id(num: u32) -> Option<Self> {
@@ -955,15 +874,12 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             }
 
             pub fn from_ident(ident: Ident<&str>) -> Option<Self> {
-                match ident.as_str() {
-                    #block_entity_kind_from_ident_arms
-                    _ => None
-                }
+                BLOCK_ENTITIES_BY_IDENT.get(ident.as_str()).copied()
             }
 
             pub fn ident(self) -> Ident<&'static str> {
                 match self {
-                    #block_entity_kind_to_ident_arms
+                    #(Self::#block_entity_variants => ident!(#block_entity_idents),)*
                 }
             }
         }

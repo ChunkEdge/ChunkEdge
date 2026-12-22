@@ -62,30 +62,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let effect_from_ident_arms = effects
-        .iter()
-        .map(|effect| {
-            let path_name = &effect.name;
-            let ident_name = format!("minecraft:{}", effect.name);
-
-            let name = ident(path_name.to_pascal_case());
-            quote! {
-                #ident_name => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let effect_to_ident_arms = effects
-        .iter()
-        .map(|effect| {
-            let str_name = &effect.name;
-            let name = ident(str_name.to_pascal_case());
-            quote! {
-                Self::#name => ident!(#str_name),
-            }
-        })
-        .collect::<TokenStream>();
-
     let effect_to_translation_key_arms = effects
         .iter()
         .map(|effect| {
@@ -161,10 +137,15 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let effect_variants = effects
+    let (effect_names, effect_variants): (Vec<_>, Vec<_>) = effects
         .iter()
-        .map(|effect| ident(effect.name.to_pascal_case()))
-        .collect::<Vec<_>>();
+        .map(|effect| {
+            (
+                format!("minecraft:{}", effect.name),
+                ident(effect.name.to_pascal_case()),
+            )
+        })
+        .unzip();
 
     Ok(quote! {
         use chunkedge_ident::{Ident, ident};
@@ -196,8 +177,12 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#effect_variants,)*
         }
 
+        static EFFECTS_BY_IDENT: phf::Map<&'static str, StatusEffect> = phf::phf_map! {
+            #(#effect_names => StatusEffect::#effect_variants,)*
+        };
+
         impl StatusEffect {
-            /// Constructs a effect from a raw item ID.
+            /// Constructs an effect from a raw effect ID.
             ///
             /// If the given ID is invalid, `None` is returned.
             pub const fn from_raw(id: u16) -> Option<Self> {
@@ -214,29 +199,24 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 }
             }
 
-            /// Construct a effect from its `snake_case` name.
+            /// Construct an effect from its identifier.
             ///
             /// Returns `None` if the name is invalid.
             pub fn from_ident(id: Ident<&str>) -> Option<Self> {
-                match id.as_str() {
-                    #effect_from_ident_arms
-                    _ => None
-                }
+                EFFECTS_BY_IDENT.get(id.as_str()).copied()
             }
 
             /// Gets the identifier of this effect.
             pub const fn to_ident(self) -> Ident<&'static str> {
                 match self {
-                    #effect_to_ident_arms
+                    #(Self::#effect_variants => ident!(#effect_names),)*
                 }
             }
 
             /// Gets the name of this effect.
             /// Same as [`StatusEffect::to_ident`], but doesn't take ownership.
             pub const fn name(&self) -> Ident<&'static str> {
-                match self {
-                    #effect_to_ident_arms
-                }
+                self.to_ident()
             }
 
             /// Gets the translation key of this effect.

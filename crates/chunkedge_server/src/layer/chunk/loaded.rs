@@ -409,13 +409,29 @@ impl LoadedChunk {
     ) -> [u32; 16 * 16] {
         let mut heightmap = [0; 16 * 16];
 
-        for z in 0_u32..16 {
-            for x in 0_u32..16 {
-                for y in (0..self.height()).rev() {
-                    if is_occupied(self.block_state(x, y, z)) {
-                        // Heightmap values are 1-indexed local Y coordinates, where 0
-                        // means "no occupied block in this column".
-                        heightmap[(z as usize) * 16 + (x as usize)] = y + 1;
+        for (section_y, section) in self.sections.iter().enumerate().rev() {
+            let base_y = section_y as u32 * 16;
+            if let PalettedContainer::Single(state) = &section.block_states {
+                if !is_occupied(*state) {
+                    continue;
+                }
+
+                // A fully occupied section allows us to know the height of all remaining columns
+                for height in &mut heightmap {
+                    if *height == 0 {
+                        *height = base_y + 16;
+                    }
+                }
+                break;
+            }
+
+            for (column, height) in heightmap.iter_mut().enumerate() {
+                if *height != 0 {
+                    continue;
+                }
+                for y in (0..16).rev() {
+                    if is_occupied(section.block_states.get(column + y * 16 * 16)) {
+                        *height = base_y + y as u32 + 1;
                         break;
                     }
                 }
@@ -949,6 +965,29 @@ mod tests {
         );
 
         assert!(!chunk.cached_init_packets.get_mut().is_empty());
+    }
+
+    #[test]
+    fn heightmap_skips_uniform_sections() {
+        let mut chunk = LoadedChunk::new(64);
+        let mut checks = 0;
+        let empty = chunk.build_heightmap(|state| {
+            checks += 1;
+            !state.is_air()
+        });
+        assert_eq!(empty, [0; 256]);
+        assert_eq!(checks, 4);
+
+        chunk.fill_block_state_section(0, BlockState::STONE);
+        chunk.fill_block_state_section(2, BlockState::OAK_LEAVES);
+        chunk.set_block_state(3, 48, 7, BlockState::STONE);
+
+        let mut expected = [48; 256];
+        expected[heightmap_idx(3, 7)] = 49;
+        assert_eq!(chunk.world_surface(), expected);
+        let mut expected = [16; 256];
+        expected[heightmap_idx(3, 7)] = 49;
+        assert_eq!(chunk.motion_blocking_no_leaves(), expected);
     }
 
     #[test]

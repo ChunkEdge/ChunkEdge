@@ -59,8 +59,9 @@ where
 
         if let Some((m, range)) = self.global.last_mut()
             && msg == *m
+            && range.end as usize == start
         {
-            // Extend the existing message.
+            // Global and local messages share staging, so we only merge adjacent bytes.
             range.end = end as u32;
             return Ok(());
         }
@@ -84,8 +85,9 @@ where
 
         if let Some((m, range)) = self.local.last_mut()
             && msg == *m
+            && range.end as usize == start
         {
-            // Extend the existing message.
+            // Global and local messages share staging, so we only merge adjacent bytes.
             range.end = end as u32;
             return Ok(());
         }
@@ -279,6 +281,27 @@ mod tests {
         fn chunk_pos(&self) -> ChunkPos {
             unimplemented!()
         }
+    }
+
+    #[test]
+    fn interleaved_messages_keep_separate_bytes() {
+        let mut messages = Messages::<(), ChunkPos>::new();
+        let pos = ChunkPos::new(-32, -55);
+        messages.send_global_infallible((), |b| b.extend_from_slice(&[1, 42]));
+        messages.send_local_infallible(pos, |b| b.push(0));
+        messages.send_global_infallible((), |b| b.extend_from_slice(&[1, 43]));
+        messages.send_local_infallible(pos, |b| b.push(1));
+        messages.ready();
+
+        let bytes = messages.bytes();
+        let mut global = messages.iter_global();
+        assert_eq!(&bytes[global.next().unwrap().1], &[1, 42, 1, 43]);
+        assert!(global.next().is_none());
+        let mut local = Vec::new();
+        messages.query_local(ChunkView::new(pos, 2), |_, range| {
+            local.extend_from_slice(&bytes[range]);
+        });
+        assert_eq!(local, [0, 1]);
     }
 
     #[test]

@@ -308,7 +308,17 @@ async fn handle_login(
         ConnectionMode::BungeeCord => {
             login_bungeecord(remote_addr, &handshake.server_address, username)?
         }
-        ConnectionMode::Velocity { secret } => login_velocity(io, username, secret).await?,
+        ConnectionMode::Velocity { secret } => {
+            let Some(info) = login_velocity(io, username, secret).await? else {
+                warn!(
+                    "Rejected a connection from {remote_addr} without Velocity forwarding data. \
+                     This may be a direct connection. \
+                     It is recommended to configure your firewall to allow only the Velocity proxy to connect to this server."
+                );
+                return Ok(None);
+            };
+            info
+        }
     };
 
     if shared.0.threshold.0 > 0 {
@@ -652,7 +662,7 @@ async fn login_velocity(
     io: &mut PacketIo,
     username: String,
     velocity_secret: &str,
-) -> anyhow::Result<NewClientInfo> {
+) -> anyhow::Result<Option<NewClientInfo>> {
     let message_id: i32 = 0; // TODO: make this random?
 
     // Send Player Info Request into the Plugin Channel
@@ -672,12 +682,19 @@ async fn login_velocity(
         plugin_response.message_id.0,
     );
 
-    let data = plugin_response
-        .data
-        .context("missing plugin response data")?;
-    let payload = data.0;
+    // A vanilla client connecting directly declines the forwarding request.
+    let Some(Bounded(payload)) = plugin_response.data else {
+        io.send_packet(&LoginDisconnectS2c {
+            reason: Cow::Owned(JsonText(
+                "Please connect through the server's proxy. Direct connections are disabled."
+                    .color(Color::RED),
+            )),
+        })
+        .await?;
+        return Ok(None);
+    };
 
-    parse_velocity_player_info(payload.0, username, velocity_secret)
+    parse_velocity_player_info(payload.0, username, velocity_secret).map(Some)
 }
 
 fn parse_velocity_player_info(

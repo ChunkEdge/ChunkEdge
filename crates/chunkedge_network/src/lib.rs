@@ -32,8 +32,8 @@ use chunkedge_server::{
     CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text,
     entity::EntityManager,
 };
-pub use connect::HandshakeData;
 use connect::do_accept_loop;
+pub use connect::{HandshakeData, VELOCITY_SUPPORTED_VERSION};
 use flume::{Receiver, Sender};
 pub use legacy_ping::{ServerListLegacyPingPayload, ServerListLegacyPingResponse};
 use serde::Serialize;
@@ -603,16 +603,17 @@ pub enum ConnectionMode {
     ///
     /// [BungeeCord]: https://www.spigotmc.org/wiki/bungeecord/
     /// [Waterfall]: https://github.com/PaperMC/Waterfall
-    /// [Velocity]: https://velocitypowered.com/
+    /// [Velocity]: https://papermc.io/software/velocity/
     BungeeCord,
     /// This mode is used when the server is behind a [Velocity] proxy
-    /// configured with the forwarding mode `modern`.
+    /// configured with the forwarding mode `modern`. The proxy must use
+    /// forwarding protocol version [`VELOCITY_SUPPORTED_VERSION`].
     ///
     /// All player data (username, UUID, and properties) is fetched from the
     /// proxy and all connections originating from outside Velocity are
     /// blocked.
     ///
-    /// [Velocity]: https://velocitypowered.com/
+    /// [Velocity]: https://papermc.io/software/velocity/
     Velocity {
         /// The secret key used to prevent connections from outside Velocity.
         /// The proxy and ChunkEdge must be configured to use the same secret

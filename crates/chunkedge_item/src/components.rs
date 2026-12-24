@@ -149,6 +149,7 @@ item_components! {
 
     /// Controls the visibility of the item's details.
     TooltipDisplay {
+        /// If true, the client wraps tooltip lines over 170 pixels, including the item name.
         split_lines: bool,
         /// If true, the entire tooltip (including name) is hidden.
         hide_tooltip: bool,
@@ -566,7 +567,8 @@ item_components! {
     SignTextBack(Box<SignText>),
     Waxed,
     CushionColor(DyeColor),
-    /// Registry identifier or inline dispenser behaviors encoded as NBT.
+    /// The actions a dispenser tries in order when dispensing this item.
+    /// Encoded as an NBT string naming a registry entry or a list of compounds.
     DispenseBehavior(Value),
 }
 

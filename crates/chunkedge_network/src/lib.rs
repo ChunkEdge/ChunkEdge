@@ -129,13 +129,16 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
         };
 
         // Start accepting new connections.
-        tokio::spawn(do_accept_loop(shared.clone(), world_login_state));
+        tokio::spawn(do_accept_loop(
+            shared.into_inner().clone(),
+            world_login_state,
+        ));
     };
 
     let start_broadcast_to_lan_loop = move |shared: Res<SharedNetworkState>| {
         let _guard = shared.0.tokio_handle.enter();
 
-        tokio::spawn(do_broadcast_to_lan_loop(shared.clone()));
+        tokio::spawn(do_broadcast_to_lan_loop(shared.into_inner().clone()));
     };
 
     // System for spawning new clients.

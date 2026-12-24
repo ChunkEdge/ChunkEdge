@@ -6,7 +6,22 @@ use crate::parsers::{CommandArg, CommandArgParseError, ParseInput};
 impl CommandArg for String {
     fn parse_arg(input: &mut ParseInput) -> Result<Self, CommandArgParseError> {
         input.skip_whitespace();
-        Ok(input.pop_word().to_owned())
+        let word = input.peek_word();
+        if word.is_empty() {
+            return Err(CommandArgParseError::InvalidArgLength);
+        }
+        // Brigadier's StringReader.isAllowedInUnquotedString.
+        if !word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+'))
+        {
+            return Err(CommandArgParseError::InvalidArgument {
+                expected: "unquoted word".to_owned(),
+                got: word.to_owned(),
+            });
+        }
+        input.advance_n_bytes(word.len());
+        Ok(word.to_owned())
     }
 
     fn display() -> Parser<'static> {
@@ -72,6 +87,23 @@ impl CommandArg for QuotableString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unquoted_words() {
+        assert_eq!(String::arg_from_str("Az09_-.+").unwrap(), "Az09_-.+");
+        for word in ["", "  ", "a:b", "a/b", "@p", "café", "a!", "\"abc\""] {
+            assert!(String::arg_from_str(word).is_err(), "{word:?}");
+        }
+        assert!(QuotableString::arg_from_str("a:b").is_err());
+        assert_eq!(
+            QuotableString::arg_from_str("\"a:b café\"").unwrap().0,
+            "a:b café"
+        );
+        assert_eq!(
+            GreedyString::arg_from_str("a:b café").unwrap().0,
+            "a:b café"
+        );
+    }
 
     #[test]
     fn test_quotable_string() {

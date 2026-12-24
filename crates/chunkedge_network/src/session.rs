@@ -71,6 +71,7 @@ fn derive_session(
     client: &[u8],
     signature: &[u8; 32],
 ) -> anyhow::Result<Session> {
+    // Vanilla uses the nonce followed by three fixed constants as the HKDF salt
     let salt = [
         nonce,
         3195254534265565831_u64.to_be_bytes(),

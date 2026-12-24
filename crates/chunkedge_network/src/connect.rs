@@ -49,7 +49,8 @@ use crate::{
     WorldLoginState,
 };
 
-const VELOCITY_MIN_MAX_SUPPORTED_VERSION: u8 = 3;
+/// The modern forwarding protocol version ChunkEdge requests and accepts from Velocity.
+pub const VELOCITY_SUPPORTED_VERSION: u8 = 4;
 
 /// Accepts new connections to the server as they occur.
 pub(super) async fn do_accept_loop(shared: SharedNetworkState, world_state: WorldLoginState) {
@@ -620,7 +621,7 @@ async fn login_velocity(
     io.send_packet(&CustomQueryS2c {
         message_id: VarInt(message_id),
         channel: ident!("velocity:player_info").into(),
-        data: RawBytes(&[VELOCITY_MIN_MAX_SUPPORTED_VERSION]).into(),
+        data: RawBytes(&[VELOCITY_SUPPORTED_VERSION]).into(),
     })
     .await?;
 
@@ -661,15 +662,13 @@ fn parse_velocity_player_info(
     Mac::update(&mut mac, data_without_signature);
     mac.verify_slice(signature)?;
 
-    // Check Velocity version
+    // Velocity may select a lower version than the requested maximum.
     let version = VarInt::decode(&mut data_without_signature)
-        .context("failed to decode velocity version")?
+        .context("decoding Velocity forwarding version")?
         .0;
-
     ensure!(
-        version != i32::from(VELOCITY_MIN_MAX_SUPPORTED_VERSION),
-        "Client tried to connect with an unsupported Velocity version: {version}. While we only \
-         support version {VELOCITY_MIN_MAX_SUPPORTED_VERSION}."
+        version == i32::from(VELOCITY_SUPPORTED_VERSION),
+        "unsupported Velocity forwarding version {version}, expected {VELOCITY_SUPPORTED_VERSION}"
     );
 
     // Get client address
@@ -687,6 +686,11 @@ fn parse_velocity_player_info(
     // Read game profile properties
     let properties = Vec::<Property>::decode(&mut data_without_signature)
         .context("decoding velocity game profile properties")?;
+    // The chat session is deferred, Velocity ends after the profile properties.
+    ensure!(
+        data_without_signature.is_empty(),
+        "trailing Velocity forwarding data"
+    );
 
     Ok(NewClientInfo {
         uuid,
@@ -703,4 +707,50 @@ fn parse_velocity_player_info(
         allow_server_listings: false,
         particle_mode: Default::default(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn velocity_forwarding_v4() {
+        // Velocity 4.4.1 PlayerDataForwarding.createForwardingData for Minecraft 26.4.
+        let payload = data_encoding::HEXLOWER
+            .decode(
+                concat!(
+                    "acfad3dbffebcfd91254f6f33fac37f385ebb4d4f9f1324770c95bd59a0722ca",
+                    "04093139322e302e322e310000000000000000000000000000002a06546573746572",
+                    "010874657874757265730576616c75650103736967"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let info = parse_velocity_player_info(&payload, "Tester".into(), "test").unwrap();
+        assert_eq!(info.ip, std::net::Ipv4Addr::new(192, 0, 2, 1));
+        assert_eq!(info.uuid, Uuid::from_u128(42));
+        assert_eq!(
+            info.properties.0,
+            [Property {
+                name: "textures".into(),
+                value: "value".into(),
+                signature: Some("sig".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn velocity_rejects_other_forwarding_versions() {
+        for version in [1, 2, 3, 5] {
+            let mut mac = Hmac::<Sha256>::new_from_slice(b"test").unwrap();
+            Mac::update(&mut mac, &[version]);
+            let mut payload = mac.finalize().into_bytes().to_vec();
+            payload.push(version);
+            let err = parse_velocity_player_info(&payload, "Tester".into(), "test").unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("unsupported Velocity forwarding version")
+            );
+        }
+    }
 }

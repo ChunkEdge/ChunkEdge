@@ -614,7 +614,7 @@ async fn login_velocity(
     username: String,
     velocity_secret: &str,
 ) -> anyhow::Result<Option<NewClientInfo>> {
-    let message_id: i32 = 0; // TODO: make this random?
+    let message_id: i32 = 0;
 
     // Send Player Info Request into the Plugin Channel
     io.send_packet(&CustomQueryS2c {

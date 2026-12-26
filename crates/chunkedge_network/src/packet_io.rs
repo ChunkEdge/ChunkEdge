@@ -46,6 +46,16 @@ impl PacketIo {
         P: Packet + Encode,
     {
         self.enc.append_packet(pkt)?;
+        self.flush().await
+    }
+
+    /// The packets must already be framed and compressed for this connection.
+    pub(crate) async fn send_encoded_packets(&mut self, packets: &[u8]) -> anyhow::Result<()> {
+        self.enc.append_bytes(packets);
+        self.flush().await
+    }
+
+    async fn flush(&mut self) -> anyhow::Result<()> {
         let bytes = self.enc.take();
         self.stream.write_all(&bytes).await?;
         Ok(())

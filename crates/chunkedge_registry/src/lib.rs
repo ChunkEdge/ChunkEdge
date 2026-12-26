@@ -22,9 +22,11 @@ pub use tags::TagsRegistry;
 
 pub struct RegistryPlugin;
 
-/// In [`PostStartup`], the registry codec is finalized in this set after
-/// the biome and dimension type registries are frozen. In [`PostUpdate`],
-/// this set refreshes the tags packet.
+/// In [`PostStartup`], the biome and dimension type registries freeze first
+/// and write their entries to the [`RegistryCodec`]. This set then freezes
+/// the entire codec before the server accepts connections.
+///
+/// In [`PostUpdate`], this set refreshes the cached tags packet when tags change.
 #[derive(SystemSet, Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct RegistrySet;
 

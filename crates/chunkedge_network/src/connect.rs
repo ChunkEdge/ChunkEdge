@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
 use base64::prelude::*;
+use bytes::Bytes;
 use chunkedge_binary::{Bounded, Decode, RawBytes};
 use chunkedge_lang::keys;
 use chunkedge_protocol::JsonText;
@@ -22,7 +23,6 @@ use chunkedge_protocol::packets::status::{
 };
 use chunkedge_protocol::profile::Property;
 use chunkedge_server::client::Properties;
-use chunkedge_server::nbt::serde::ser::CompoundSerializer;
 use chunkedge_server::protocol::packets::handshake::IntentionC2s;
 use chunkedge_server::protocol::packets::handshake::intention_c2s::HandShakeIntent;
 use chunkedge_server::protocol::packets::login::{
@@ -30,12 +30,14 @@ use chunkedge_server::protocol::packets::login::{
     LoginDisconnectS2c, OptionsAppliedC2s, SetupCompressionS2c,
 };
 use chunkedge_server::protocol::{PacketDecoder, PacketEncoder, VarInt};
-use chunkedge_server::registry::{BiomeRegistry, DimensionTypeRegistry, RegistryCodec};
+use chunkedge_server::registry::{RegistryCodec, TagsRegistry};
 use chunkedge_server::text::{Color, IntoText};
-use chunkedge_server::{Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Text, ident};
+use chunkedge_server::{
+    CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Text, ident,
+};
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream};
@@ -44,16 +46,47 @@ use uuid::Uuid;
 
 use crate::legacy_ping::try_handle_legacy_ping;
 use crate::packet_io::PacketIo;
-use crate::{
-    CleanupOnDrop, ConnectionMode, NewClientInfo, ServerListPing, SharedNetworkState,
-    WorldLoginState,
-};
+use crate::{CleanupOnDrop, ConnectionMode, NewClientInfo, ServerListPing, SharedNetworkState};
 
 /// The modern forwarding protocol version ChunkEdge requests and accepts from Velocity.
 pub const VELOCITY_SUPPORTED_VERSION: u8 = 4;
 
+/// All connections use the same compression threshold. Encode the registries
+/// and tags once at startup and encrypt them separately for each connection.
+pub(super) fn encode_registry_packets(
+    codec: &RegistryCodec,
+    tags: &TagsRegistry,
+    threshold: CompressionThreshold,
+) -> anyhow::Result<Bytes> {
+    let mut encoder = PacketEncoder::new();
+    encoder.set_compression(threshold);
+
+    // Send full entries even for known packs. Protocol translators may forward
+    // them to clients that have a different version of the vanilla pack.
+    for (id, entries) in codec.registries() {
+        encoder
+            .append_packet(&RegistryDataS2c {
+                id: id.as_str_ident().into(),
+                entries: entries
+                    .iter()
+                    .map(|entry| {
+                        (
+                            entry.name.as_str_ident().into(),
+                            Some(entry.element.clone()),
+                        )
+                    })
+                    .collect(),
+            })
+            .with_context(|| format!("failed to encode registry {id}"))?;
+    }
+    encoder.append_packet(&UpdateTagsS2c {
+        groups: Cow::Borrowed(&tags.registries),
+    })?;
+    Ok(encoder.take().freeze())
+}
+
 /// Accepts new connections to the server as they occur.
-pub(super) async fn do_accept_loop(shared: SharedNetworkState, world_state: WorldLoginState) {
+pub(super) async fn do_accept_loop(shared: SharedNetworkState, registry_packets: Bytes) {
     let listener = match TcpListener::bind(shared.0.address).await {
         Ok(listener) => listener,
         Err(e) => {
@@ -65,7 +98,7 @@ pub(super) async fn do_accept_loop(shared: SharedNetworkState, world_state: Worl
     let timeout = Duration::from_secs(5);
 
     loop {
-        let world_state = world_state.clone();
+        let registry_packets = registry_packets.clone();
         match shared.0.connection_sema.clone().acquire_owned().await {
             Ok(permit) => match listener.accept().await {
                 Ok((stream, remote_addr)) => {
@@ -73,7 +106,7 @@ pub(super) async fn do_accept_loop(shared: SharedNetworkState, world_state: Worl
                     tokio::spawn(async move {
                         if let Err(e) = tokio::time::timeout(
                             timeout,
-                            handle_connection(shared, stream, remote_addr, world_state),
+                            handle_connection(shared, stream, remote_addr, registry_packets),
                         )
                         .await
                         {
@@ -97,7 +130,7 @@ async fn handle_connection(
     shared: SharedNetworkState,
     mut stream: TcpStream,
     remote_addr: SocketAddr,
-    world_state: WorldLoginState,
+    registry_packets: Bytes,
 ) {
     trace!("handling connection");
 
@@ -116,7 +149,7 @@ async fn handle_connection(
 
     let io = PacketIo::new(stream, PacketEncoder::new(), PacketDecoder::new());
 
-    if let Err(e) = handle_handshake(shared, io, remote_addr, world_state).await {
+    if let Err(e) = handle_handshake(shared, io, remote_addr, registry_packets).await {
         // EOF can happen if the client disconnects while joining, which isn't
         // very erroneous.
         if let Some(e) = e.downcast_ref::<io::Error>()
@@ -144,7 +177,7 @@ async fn handle_handshake(
     shared: SharedNetworkState,
     mut io: PacketIo,
     remote_addr: SocketAddr,
-    world_state: WorldLoginState,
+    registry_packets: Bytes,
 ) -> anyhow::Result<()> {
     let handshake = io.recv_packet::<IntentionC2s>().await?;
 
@@ -161,7 +194,7 @@ async fn handle_handshake(
             .await
             .context("handling status"),
         HandShakeIntent::Login => {
-            match handle_login(&shared, &mut io, remote_addr, handshake, world_state)
+            match handle_login(&shared, &mut io, remote_addr, handshake, registry_packets)
                 .await
                 .context("handling login")?
             {
@@ -275,7 +308,7 @@ async fn handle_login(
     io: &mut PacketIo,
     remote_addr: SocketAddr,
     handshake: HandshakeData,
-    world_state: WorldLoginState,
+    registry_packets: Bytes,
 ) -> anyhow::Result<Option<(NewClientInfo, CleanupOnDrop)>> {
     if handshake.protocol_version != PROTOCOL_VERSION {
         io.send_packet(&LoginDisconnectS2c {
@@ -383,78 +416,7 @@ async fn handle_login(
 
     let _: SelectKnownPacksC2s = io.recv_configuration().await?;
 
-    // Send the biomes and dimension types configured during startup.
-    // These registries are frozen before the server accepts connections.
-
-    // BiomeRegistry
-    io.send_packet(&RegistryDataS2c {
-        id: BiomeRegistry::KEY.into(),
-        entries: world_state
-            .biome_registry
-            .iter()
-            .map(|(_, biome_ident, biome)| {
-                (
-                    biome_ident.into(),
-                    Some(
-                        biome
-                            .serialize(CompoundSerializer)
-                            .expect("failed to serialize biome")
-                            .into(),
-                    ),
-                )
-            })
-            .collect(),
-    })
-    .await?;
-
-    // DimensionTypeRegistry
-    io.send_packet(&RegistryDataS2c {
-        id: DimensionTypeRegistry::KEY.into(),
-        entries: world_state
-            .dimension_registry
-            .iter()
-            .map(|(_, dimension_ident, dimension_type)| {
-                (
-                    dimension_ident.into(),
-                    Some(
-                        dimension_type
-                            .serialize(CompoundSerializer)
-                            .expect("failed to serialize dimension type")
-                            .into(),
-                    ),
-                )
-            })
-            .collect(),
-    })
-    .await?;
-
-    // Send all other registries.
-    //
-    // Even if the remote end acknowledges the vanilla known pack, send the full
-    // element data. Some protocol translators forward registry entries to newer
-    // clients, and omitted entries force the client to resolve them from local
-    // resources for the server's pack version.
-    for (id, entries) in RegistryCodec::default().into_registries() {
-        if id == ident!("worldgen/biome") || id == ident!("dimension_type") {
-            // We already sent these registries.
-            continue;
-        }
-
-        io.send_packet(&RegistryDataS2c {
-            id: id.into(),
-            entries: entries
-                .into_iter()
-                .map(|value| (value.name.into(), Some(value.element)))
-                .collect(),
-        })
-        .await?;
-    }
-
-    // TagsRegistry
-    io.send_packet(&UpdateTagsS2c {
-        groups: Cow::Owned(world_state.tag_registry),
-    })
-    .await?;
+    io.send_encoded_packets(&registry_packets).await?;
 
     io.send_packet(&FinishConfigurationS2c {}).await?;
 
@@ -710,6 +672,41 @@ fn parse_velocity_player_info(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configuration_preserves_custom_registry_entries_and_ids() -> anyhow::Result<()> {
+        let mut codec = RegistryCodec::default();
+        let songs = codec.registry_mut(ident!("jukebox_song"));
+        songs[0].name = ident!("test:song").into();
+        songs.swap(0, 1);
+
+        let mut tags = TagsRegistry::default();
+        tags.registries = TagsRegistry::default_tags().groups.into_owned();
+
+        for threshold in [CompressionThreshold(-1), CompressionThreshold(256)] {
+            let packets = encode_registry_packets(&codec, &tags, threshold)?;
+            let mut decoder = PacketDecoder::new();
+            decoder.set_compression(threshold);
+            decoder.queue_slice(&packets);
+
+            for (id, entries) in codec.registries() {
+                let frame = decoder.try_next_packet()?.unwrap();
+                let packet: RegistryDataS2c = frame.decode()?;
+                assert_eq!(packet.id.as_str(), id.as_str());
+                assert_eq!(packet.entries.len(), entries.len());
+                for ((name, data), entry) in packet.entries.iter().zip(entries) {
+                    assert_eq!(name.as_str(), entry.name.as_str());
+                    assert_eq!(data.as_ref(), Some(&entry.element));
+                }
+            }
+
+            let frame = decoder.try_next_packet()?.unwrap();
+            let packet: UpdateTagsS2c = frame.decode()?;
+            assert_eq!(packet.groups.as_ref(), &tags.registries);
+            assert!(decoder.try_next_packet()?.is_none());
+        }
+        Ok(())
+    }
 
     #[test]
     fn velocity_forwarding_v4() {

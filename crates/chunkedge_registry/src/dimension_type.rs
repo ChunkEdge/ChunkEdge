@@ -1,11 +1,11 @@
 //! Minecraft's dimension types and the dimension type registry.
 //!
-//! Vanilla Minecraft's defaults are load in [`PreStartup`] by default.
-//! Customize them in [`Startup`] before creating chunk layers. The
-//! registry freezes in [`PostStartup`] because layers and clients must
-//! agree on dimension IDs and world heights. Modifying the dimension
-//! type registry after the server has started could break invariants
-//! within instances and clients.
+//! Defaults load in [`PreStartup`]. Customize them in [`Startup`] before
+//! creating chunk layers.
+//! Layers and clients must agree on dimension type IDs and world heights.
+//!
+//! In [`PostStartup`], this registry freezes and writes its entries to the
+//! [`RegistryCodec`]. The entire codec then freezes before clients can join.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::LazyLock;

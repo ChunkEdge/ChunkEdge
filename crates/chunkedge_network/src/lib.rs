@@ -7,7 +7,6 @@ mod packet_io;
 mod session;
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,22 +16,15 @@ use anyhow::Context;
 pub use async_trait::async_trait;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use chunkedge_protocol::VarInt;
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::client_information_c2s::{
     ChatMode, DisplayedSkinParts, MainArm,
 };
 use chunkedge_protocol::text::IntoText;
 use chunkedge_server::client::{ClientBundle, ClientBundleArgs, Properties, SpawnClientsSet};
-use chunkedge_server::registry::biome::{Biome, BiomeId};
-use chunkedge_server::registry::dimension_type::{DimensionType, DimensionTypeId};
-use chunkedge_server::registry::{
-    BiomeRegistry, DimensionTypeRegistry, Registry, RegistrySet, TagsRegistry,
-};
+use chunkedge_server::registry::{RegistryCodec, RegistrySet, TagsRegistry};
 use chunkedge_server::{
-    CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text,
-    entity::EntityManager,
+    CompressionThreshold, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text, entity::EntityManager,
 };
 use connect::do_accept_loop;
 pub use connect::{HandshakeData, VELOCITY_SUPPORTED_VERSION};
@@ -54,23 +46,6 @@ impl Plugin for NetworkPlugin {
             error!("failed to build network plugin: {e:#}");
         }
     }
-}
-
-// World state required during a client's login process.
-#[allow(clippy::struct_field_names)]
-#[derive(SystemParam)]
-struct WorldLoginStateParam<'w> {
-    biome_registry: Res<'w, BiomeRegistry>,
-    dimension_registry: Res<'w, DimensionTypeRegistry>,
-    tag_registry: Res<'w, TagsRegistry>,
-}
-
-#[allow(clippy::struct_field_names)]
-#[derive(Debug, Clone)]
-pub(crate) struct WorldLoginState {
-    pub biome_registry: Registry<BiomeId, Biome>,
-    pub dimension_registry: Registry<DimensionTypeId, DimensionType>,
-    pub tag_registry: BTreeMap<Ident<String>, BTreeMap<Ident<String>, Vec<VarInt>>>,
 }
 
 fn build_plugin(app: &mut App) -> anyhow::Result<()> {
@@ -122,19 +97,12 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 
     // System for starting the accept loop.
     let start_accept_loop = move |shared: Res<SharedNetworkState>,
-                                  world_state: WorldLoginStateParam| {
+                                  codec: Res<RegistryCodec>,
+                                  tags: Res<TagsRegistry>| {
+        let packets = connect::encode_registry_packets(&codec, &tags, shared.0.threshold)
+            .expect("failed to encode registry data for joining clients");
         let _guard = shared.0.tokio_handle.enter();
-        let world_login_state = WorldLoginState {
-            biome_registry: world_state.biome_registry.clone(),
-            dimension_registry: world_state.dimension_registry.clone(),
-            tag_registry: world_state.tag_registry.registries.clone(),
-        };
-
-        // Start accepting new connections.
-        tokio::spawn(do_accept_loop(
-            shared.into_inner().clone(),
-            world_login_state,
-        ));
+        tokio::spawn(do_accept_loop(shared.into_inner().clone(), packets));
     };
 
     let start_broadcast_to_lan_loop = move |shared: Res<SharedNetworkState>| {

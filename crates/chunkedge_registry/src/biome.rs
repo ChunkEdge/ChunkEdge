@@ -1,15 +1,12 @@
 //! Minecraft's biomes and the biome registry.
 //!
 //! Defaults load in [`PreStartup`]. Customize them in [`Startup`] before
-//! creating chunk layers. The registry freezes in [`PostStartup`] because
-//! chunks and clients must agree on the biome ID at each position.
+//! creating chunk layers. Chunks and clients must agree on biome IDs.
 //!
-//! ### **NOTE:**
-//! - Modifying the biome registry after the server has started can break
-//!   invariants within instances and clients, so we freeze the registry
-//!   after startup.
-//! - A biome named "minecraft:plains" must exist. Otherwise, vanilla clients
-//!   will be disconnected.
+//! In [`PostStartup`], this registry freezes and writes its entries to the
+//! [`RegistryCodec`]. The entire codec then freezes before clients can join.
+//!
+//! Vanilla clients require a biome named `minecraft:plains`.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::LazyLock;

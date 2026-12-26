@@ -1,360 +1,443 @@
-use std::array;
+use std::hash::Hash;
 use std::io::Write;
 
 use arrayvec::ArrayVec;
 use chunkedge_binary::Encode;
-use chunkedge_protocol::VarInt;
+use chunkedge_protocol::{BlockState, VarInt};
+use chunkedge_registry::RegistryIdx;
+use chunkedge_registry::biome::BiomeId;
+use indexmap::IndexSet;
+use rustc_hash::{FxBuildHasher, FxHashSet};
 
 use super::chunk::bit_width;
 
-/// `HALF_LEN` must be equal to `ceil(LEN / 2)`.
+const MAX_LINEAR_BITS: usize = 4;
+const MAX_LOCAL_BITS: usize = 8;
+
+/// Block states and biomes use the same palette layout, but start at different widths.
+pub(super) trait PaletteEntry: Copy + Eq + Hash + Default {
+    const MIN_BITS: usize;
+    const GLOBAL_BITS: usize;
+
+    fn id(self) -> usize;
+    fn from_id(id: usize) -> Self;
+}
+
+impl PaletteEntry for BlockState {
+    const MIN_BITS: usize = 4;
+    const GLOBAL_BITS: usize = bit_width(BlockState::max_raw() as usize);
+
+    fn id(self) -> usize {
+        self.to_raw() as usize
+    }
+
+    fn from_id(id: usize) -> Self {
+        Self::from_raw(id as u16).unwrap()
+    }
+}
+
+impl PaletteEntry for BiomeId {
+    const MIN_BITS: usize = 1;
+    // Unloaded chunks have no registry. Keep the full ID until the chunk is loaded.
+    const GLOBAL_BITS: usize = u32::BITS as usize;
+
+    fn id(self) -> usize {
+        self.to_index()
+    }
+
+    fn from_id(id: usize) -> Self {
+        Self::from_index(id)
+    }
+}
+
+/// A section starts with a single value. As the palette grows, each position
+/// stores a local index of up to eight bits. Beyond that it stores a registry ID.
 #[derive(Clone, Debug)]
-pub(super) enum PalettedContainer<T, const LEN: usize, const HALF_LEN: usize> {
+pub(super) enum PalettedContainer<T, const LEN: usize> {
     Single(T),
-    Indirect(Box<Indirect<T, LEN, HALF_LEN>>),
-    Direct(Box<[T; LEN]>),
+    Indirect(Box<Indirect<T>>),
+    Direct(Box<BitStorage>),
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Indirect<T, const LEN: usize, const HALF_LEN: usize> {
-    /// Each element is a unique instance of `T`. The length of the palette is
-    /// always ≥2.
-    palette: ArrayVec<T, 16>,
-    /// Each half-byte is an index into `palette`.
-    indices: [u8; HALF_LEN],
+pub(super) struct Indirect<T> {
+    palette: Palette<T>,
+    indices: BitStorage,
 }
 
-impl<T: Copy + Eq + Default, const LEN: usize, const HALF_LEN: usize>
-    PalettedContainer<T, LEN, HALF_LEN>
-{
-    pub(super) fn new() -> Self {
-        assert_eq!(LEN.div_ceil(2), HALF_LEN);
-        assert_ne!(LEN, 0);
+/// Small palettes are cheap to scan. Larger ones use a hash table to look up
+/// indices while keeping entries in the order they were added.
+#[derive(Clone, Debug)]
+enum Palette<T> {
+    Linear(ArrayVec<T, { 1 << MAX_LINEAR_BITS }>),
+    Hash(IndexSet<T, FxBuildHasher>),
+}
 
+impl<T: PaletteEntry> Palette<T> {
+    fn get(&self, index: usize) -> T {
+        match self {
+            Self::Linear(values) => values[index],
+            Self::Hash(values) => values[index],
+        }
+    }
+
+    fn index(&self, value: T) -> Option<usize> {
+        match self {
+            Self::Linear(values) => values.iter().position(|&v| v == value),
+            Self::Hash(values) => values.get_index_of(&value),
+        }
+    }
+
+    fn push(&mut self, value: T) -> usize {
+        match self {
+            Self::Linear(values) => {
+                values.push(value);
+                values.len() - 1
+            }
+            Self::Hash(values) => values.insert_full(value).0,
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Linear(values) => values.len(),
+            Self::Hash(values) => values.len(),
+        }
+    }
+}
+
+/// Minecraft packs entries from the low bits up. Each entry fits entirely
+/// in one word. Unused bits at the top of a word stay zero.
+#[derive(Clone, Debug)]
+pub(super) struct BitStorage {
+    bits: usize,
+    per_word: usize,
+    mask: u64,
+    words: Box<[u64]>,
+}
+
+impl BitStorage {
+    fn new(len: usize, bits: usize) -> Self {
+        let per_word = 64 / bits;
+        Self {
+            bits,
+            per_word,
+            mask: (1 << bits) - 1,
+            words: vec![0; len.div_ceil(per_word)].into_boxed_slice(),
+        }
+    }
+
+    fn get(&self, index: usize) -> usize {
+        let shift = index % self.per_word * self.bits;
+        ((self.words[index / self.per_word] >> shift) & self.mask) as usize
+    }
+
+    fn set(&mut self, index: usize, value: usize) {
+        assert!(
+            value as u64 <= self.mask,
+            "value does not fit in packed storage"
+        );
+        let word = &mut self.words[index / self.per_word];
+        let shift = index % self.per_word * self.bits;
+        *word = (*word & !(self.mask << shift)) | ((value as u64) << shift);
+    }
+}
+
+impl<T: PaletteEntry, const LEN: usize> Default for PalettedContainer<T, LEN> {
+    fn default() -> Self {
         Self::Single(T::default())
     }
+}
 
-    pub(super) fn fill(&mut self, val: T) {
-        *self = Self::Single(val)
+impl<T: PaletteEntry, const LEN: usize> PalettedContainer<T, LEN> {
+    pub(super) fn fill(&mut self, value: T) {
+        *self = Self::Single(value);
     }
 
-    #[track_caller]
-    pub(super) fn get(&self, idx: usize) -> T {
-        debug_assert!(idx < LEN);
-
+    pub(super) fn get(&self, index: usize) -> T {
+        debug_assert!(index < LEN);
         match self {
-            Self::Single(elem) => *elem,
-            Self::Indirect(ind) => ind.get(idx),
-            Self::Direct(elems) => elems[idx],
+            Self::Single(value) => *value,
+            Self::Indirect(local) => local.palette.get(local.indices.get(index)),
+            Self::Direct(ids) => T::from_id(ids.get(index)),
         }
     }
 
-    #[track_caller]
-    pub(super) fn set(&mut self, idx: usize, val: T) -> T {
-        debug_assert!(idx < LEN);
-
-        match self {
-            Self::Single(old_val) => {
-                if *old_val == val {
-                    *old_val
-                } else {
-                    // Upgrade to indirect.
-                    let old = *old_val;
-                    let mut ind = Box::new(Indirect {
-                        palette: ArrayVec::from_iter([old, val]),
-                        // All indices are initialized to index 0 (the old element).
-                        indices: [0; HALF_LEN],
-                    });
-
-                    ind.indices[idx / 2] = 1 << (idx % 2 * 4);
-                    *self = Self::Indirect(ind);
-                    old
-                }
-            }
-            Self::Indirect(ind) => {
-                if let Some(old) = ind.set(idx, val) {
-                    old
-                } else {
-                    // Upgrade to direct.
-                    *self = Self::Direct(Box::new(array::from_fn(|i| ind.get(i))));
-                    self.set(idx, val)
-                }
-            }
-            Self::Direct(vals) => {
-                let old = vals[idx];
-                vals[idx] = val;
-                old
-            }
-        }
+    pub(super) fn set(&mut self, index: usize, value: T) -> T {
+        self.set_with_global_bits(index, value, T::GLOBAL_BITS)
     }
 
+    /// The layer supplies the registry width for biomes. Only direct storage
+    /// uses this width, including after edits reduce the number of distinct IDs.
+    pub(super) fn set_with_global_bits(&mut self, index: usize, value: T, global_bits: usize) -> T {
+        let old = self.get(index);
+        if old == value {
+            return old;
+        }
+
+        match self {
+            Self::Single(_) => {
+                let mut indices = BitStorage::new(LEN, T::MIN_BITS);
+                indices.set(index, 1);
+                *self = Self::Indirect(Box::new(Indirect {
+                    palette: Palette::Linear(ArrayVec::from_iter([old, value])),
+                    indices,
+                }));
+            }
+            Self::Indirect(local) => {
+                if let Some(id) = local.palette.index(value) {
+                    local.indices.set(index, id);
+                } else if local.palette.len() < 1 << local.indices.bits {
+                    local.indices.set(index, local.palette.push(value));
+                } else {
+                    let bits = local.indices.bits;
+                    *self = if bits == MAX_LOCAL_BITS {
+                        self.to_direct(global_bits)
+                    } else {
+                        self.rebuild_local(bits + 1)
+                    };
+                    return self.set_with_global_bits(index, value, global_bits);
+                }
+            }
+            Self::Direct(ids) => ids.set(index, value.id()),
+        }
+        old
+    }
+
+    fn to_direct(&self, bits: usize) -> Self {
+        assert!(bits > MAX_LOCAL_BITS, "too many entries for the registry");
+        let mut ids = BitStorage::new(LEN, bits);
+        for i in 0..LEN {
+            ids.set(i, self.get(i).id());
+        }
+        Self::Direct(Box::new(ids))
+    }
+
+    /// Assign new indices in section order, as vanilla does on resize.
+    fn rebuild_local(&self, bits: usize) -> Self {
+        let mut palette = if bits <= MAX_LINEAR_BITS {
+            Palette::Linear(ArrayVec::new())
+        } else {
+            Palette::Hash(IndexSet::with_capacity_and_hasher(1 << bits, FxBuildHasher))
+        };
+        let mut indices = BitStorage::new(LEN, bits);
+        if let Self::Indirect(old) = self {
+            // Each old index identifies a unique value. Assign its new index
+            // on first use so repeated values need no palette lookup.
+            let mut remap = [None; 1 << MAX_LOCAL_BITS];
+            for i in 0..LEN {
+                let old_id = old.indices.get(i);
+                let new_id =
+                    remap[old_id].get_or_insert_with(|| palette.push(old.palette.get(old_id)));
+                indices.set(i, *new_id);
+            }
+        } else {
+            for i in 0..LEN {
+                let value = self.get(i);
+                let id = palette.index(value).unwrap_or_else(|| palette.push(value));
+                indices.set(i, id);
+            }
+        }
+        Self::Indirect(Box::new(Indirect { palette, indices }))
+    }
+
+    /// Reclaim unused palette entries after edits. Count first so we only
+    /// repack the section once, even when it shrinks by several bits.
     pub(super) fn shrink_to_fit(&mut self) {
-        match self {
-            Self::Single(_) => {}
-            Self::Indirect(ind) => {
-                let mut new_ind = Indirect {
-                    palette: ArrayVec::new(),
-                    indices: [0; HALF_LEN],
-                };
-
-                for i in 0..LEN {
-                    new_ind.set(i, ind.get(i));
-                }
-
-                if new_ind.palette.len() == 1 {
-                    *self = Self::Single(new_ind.palette[0]);
-                } else {
-                    **ind = new_ind;
-                }
+        if matches!(self, Self::Single(_)) {
+            return;
+        }
+        let mut used = FxHashSet::default();
+        for i in 0..LEN {
+            used.insert(self.get(i));
+            if used.len() > 1 << MAX_LOCAL_BITS {
+                return;
             }
-            Self::Direct(dir) => {
-                let mut ind = Indirect {
-                    palette: ArrayVec::new(),
-                    indices: [0; HALF_LEN],
-                };
-
-                for (i, val) in dir.iter().copied().enumerate() {
-                    if ind.set(i, val).is_none() {
-                        return;
-                    }
-                }
-
-                *self = if ind.palette.len() == 1 {
-                    Self::Single(ind.palette[0])
-                } else {
-                    Self::Indirect(Box::new(ind))
-                };
+        }
+        if used.len() == 1 {
+            self.fill(self.get(0));
+        } else {
+            let bits = T::MIN_BITS.max(bit_width(used.len() - 1));
+            if let Self::Indirect(local) = self
+                && local.indices.bits == bits
+                && local.palette.len() == used.len()
+            {
+                return;
             }
+            *self = self.rebuild_local(bits);
         }
     }
 
-    /// Encodes the paletted container in the format that Minecraft expects.
-    ///
-    /// - **`writer`**: The [`Write`] instance to write the paletted container
-    ///   to.
-    /// - **`to_bits`**: A function to convert the element type to bits. The
-    ///   output must be less than two to the power of `direct_bits`.
-    /// - **`min_indirect_bits`**: The minimum number of bits used to represent
-    ///   the element type in the indirect representation. If the bits per index
-    ///   is lower, it will be rounded up to this.
-    /// - **`max_indirect_bits`**: The maximum number of bits per element
-    ///   allowed in the indirect representation. Any higher than this will
-    ///   force conversion to the direct representation while encoding.
-    /// - **`direct_bits`**: The minimum number of bits required to represent
-    ///   all instances of the element type. If `N` is the total number of
-    ///   possible values, then `DIRECT_BITS` is `floor(log2(N - 1)) + 1`.
-    pub(super) fn encode_mc_format<W, F>(
-        &self,
-        mut writer: W,
-        mut to_bits: F,
-        min_indirect_bits: usize,
-        max_indirect_bits: usize,
-        direct_bits: usize,
-    ) -> anyhow::Result<()>
-    where
-        W: Write,
-        F: FnMut(T) -> u64,
-    {
-        debug_assert!(min_indirect_bits <= 4);
-        debug_assert!(min_indirect_bits <= max_indirect_bits);
-        debug_assert!(max_indirect_bits <= 64);
-        debug_assert!(direct_bits <= 64);
-
-        match self {
-            Self::Single(val) => {
-                // Bits per entry
+    /// Write the width, the palette (if any), and the packed words.
+    /// The client knows the word count from the section size and width.
+    pub(super) fn encode_mc_format(&self, mut writer: impl Write) -> anyhow::Result<()> {
+        let storage = match self {
+            Self::Single(value) => {
                 0_u8.encode(&mut writer)?;
-
-                // Palette
-                VarInt(to_bits(*val) as i32).encode(&mut writer)?;
+                return VarInt(value.id() as i32).encode(writer);
             }
-            Self::Indirect(ind) => {
-                let bits_per_entry = min_indirect_bits.max(bit_width(ind.palette.len() - 1));
-
-                // Encode as direct if necessary.
-                if bits_per_entry > max_indirect_bits {
-                    // Bits per entry
-                    (direct_bits as u8).encode(&mut writer)?;
-
-                    // Data array
-                    encode_compact_u64s(
-                        writer,
-                        (0..LEN).map(|i| to_bits(ind.get(i))),
-                        direct_bits,
-                    )?;
-                } else {
-                    // Bits per entry
-                    (bits_per_entry as u8).encode(&mut writer)?;
-
-                    // Palette len
-                    VarInt(ind.palette.len() as i32).encode(&mut writer)?;
-                    // Palette
-                    for val in &ind.palette {
-                        VarInt(to_bits(*val) as i32).encode(&mut writer)?;
-                    }
-
-                    // Data array
-                    encode_compact_u64s(
-                        writer,
-                        ind.indices
-                            .iter()
-                            .copied()
-                            .flat_map(|byte| [byte & 0b1111, byte >> 4])
-                            .map(u64::from)
-                            .take(LEN),
-                        bits_per_entry,
-                    )?;
+            Self::Indirect(local) => {
+                (local.indices.bits as u8).encode(&mut writer)?;
+                VarInt(local.palette.len() as i32).encode(&mut writer)?;
+                for i in 0..local.palette.len() {
+                    VarInt(local.palette.get(i).id() as i32).encode(&mut writer)?;
                 }
+                &local.indices
             }
-            Self::Direct(dir) if direct_bits <= max_indirect_bits => {
-                // A small registry still requires a wire palette even when the
-                // in-memory container has outgrown its four-bit indices.
-                let ids: Vec<_> = dir.iter().copied().map(to_bits).collect();
-                let highest = ids.iter().copied().max().unwrap();
-                (direct_bits as u8).encode(&mut writer)?;
-                VarInt(highest as i32 + 1).encode(&mut writer)?;
-                for id in 0..=highest {
-                    VarInt(id as i32).encode(&mut writer)?;
-                }
-                encode_compact_u64s(writer, ids.into_iter(), direct_bits)?;
+            Self::Direct(ids) => {
+                (ids.bits as u8).encode(&mut writer)?;
+                ids.as_ref()
             }
-            Self::Direct(dir) => {
-                // Bits per entry
-                (direct_bits as u8).encode(&mut writer)?;
-
-                // Data array
-                encode_compact_u64s(writer, dir.iter().copied().map(to_bits), direct_bits)?;
-            }
+        };
+        for word in &storage.words {
+            word.encode(&mut writer)?;
         }
-
         Ok(())
     }
 }
 
-impl<T: Copy + Eq + Default, const LEN: usize, const HALF_LEN: usize> Default
-    for PalettedContainer<T, LEN, HALF_LEN>
-{
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<T: Copy + Eq + Default, const LEN: usize, const HALF_LEN: usize> Indirect<T, LEN, HALF_LEN> {
-    pub(super) fn get(&self, idx: usize) -> T {
-        let palette_idx = (self.indices[idx / 2] >> (idx % 2 * 4)) & 0b1111;
-        self.palette[palette_idx as usize]
-    }
-
-    pub(super) fn set(&mut self, idx: usize, val: T) -> Option<T> {
-        let palette_idx = if let Some(i) = self.palette.iter().position(|v| *v == val) {
-            i
-        } else {
-            self.palette.try_push(val).ok()?;
-            self.palette.len() - 1
-        };
-
-        let old_val = self.get(idx);
-        let u8 = &mut self.indices[idx / 2];
-        let shift = idx % 2 * 4;
-        *u8 = (*u8 & !(0b1111 << shift)) | ((palette_idx as u8) << shift);
-        Some(old_val)
-    }
-}
-
-#[inline]
-fn encode_compact_u64s(
-    mut w: impl Write,
-    mut vals: impl Iterator<Item = u64>,
-    bits_per_val: usize,
-) -> anyhow::Result<()> {
-    debug_assert!(bits_per_val <= 64);
-
-    let vals_per_u64 = 64 / bits_per_val;
-
-    loop {
-        let mut n = 0;
-        for i in 0..vals_per_u64 {
-            match vals.next() {
-                Some(val) => {
-                    debug_assert!(val < 2_u128.pow(bits_per_val as u32) as u64);
-                    n |= val << (i * bits_per_val);
-                }
-                None if i > 0 => return n.encode(&mut w),
-                None => return Ok(()),
-            }
+impl<const LEN: usize> PalettedContainer<BiomeId, LEN> {
+    /// A section built before loading uses full biome IDs. Pack them to
+    /// the server's registry width once, when the chunk enters a layer.
+    pub(super) fn pack_global_ids(&mut self, bits: usize) {
+        if let Self::Direct(ids) = self
+            && ids.bits != bits
+        {
+            *self = self.to_direct(bits);
         }
-        n.encode(&mut w)?;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rand::RngExt;
+    use chunkedge_binary::Decode;
+    use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
 
     use super::*;
+    use crate::layer::chunk::chunk::{BiomeContainer, BlockStateContainer};
 
-    fn check<T: Copy + Eq + Default, const LEN: usize, const HALF_LEN: usize>(
-        p: &PalettedContainer<T, LEN, HALF_LEN>,
-        s: &[T],
-    ) -> bool {
-        assert_eq!(s.len(), LEN);
-        (0..LEN).all(|i| p.get(i) == s[i])
+    fn encoded<T: PaletteEntry, const LEN: usize>(
+        container: &PalettedContainer<T, LEN>,
+    ) -> Vec<u8> {
+        let mut bytes = vec![];
+        container.encode_mc_format(&mut bytes).unwrap();
+        bytes
     }
 
     #[test]
     fn biome_palette_spans_a_full_section() {
-        let mut section = PalettedContainer::<u16, 4096, 2048>::new();
-        section.set(4095, 1);
-        let mut buf = Vec::new();
-        section
-            .encode_mc_format(&mut buf, u64::from, 1, 8, 7)
-            .unwrap();
+        let mut section = BiomeContainer::default();
+        assert_eq!(encoded(&section), [0, 0]);
+        section.set(4095, BiomeId::from_index(1));
+        let buf = encoded(&section);
         assert_eq!(&buf[..4], &[1, 2, 0, 1]);
         assert_eq!(buf.len(), 4 + 64 * 8);
         assert_eq!(&buf[buf.len() - 8..], &(1_u64 << 63).to_be_bytes());
+    }
 
-        for id in 2..=16 {
-            section.set(usize::from(id), id);
+    #[test]
+    fn palette_growth_preserves_packed_values() {
+        fn check<T: PaletteEntry>(min_bits: usize, global_bits: usize) {
+            let mut section = PalettedContainer::<T, 4096>::default();
+            // Sparse registry IDs make local indices distinguishable from global IDs.
+            for index in 1_usize..=256 {
+                section.set_with_global_bits(index, T::from_id(index * 2), global_bits);
+                if !index.is_power_of_two() && index != 255 {
+                    continue;
+                }
+
+                let buf = encoded(&section);
+                let mut input = buf.as_slice();
+                let bits = u8::decode(&mut input).unwrap() as usize;
+                if index < 256 {
+                    assert_eq!(bits, min_bits.max(bit_width(index)));
+                    assert_eq!(VarInt::decode(&mut input).unwrap().0 as usize, index + 1);
+                    for entry in 0..=index {
+                        assert_eq!(VarInt::decode(&mut input).unwrap().0 as usize, entry * 2);
+                    }
+                } else {
+                    assert_eq!(bits, global_bits);
+                }
+
+                // Check the wire data independently, including padding between words.
+                for start in (0..4096).step_by(64 / bits) {
+                    let mut word = u64::decode(&mut input).unwrap();
+                    for i in start..start + 64 / bits {
+                        let expected = if i > index {
+                            0
+                        } else if index < 256 {
+                            i
+                        } else {
+                            i * 2
+                        };
+                        assert_eq!(word & ((1 << bits) - 1), expected as u64);
+                        word >>= bits;
+                    }
+                    assert_eq!(word, 0);
+                }
+                assert!(input.is_empty());
+            }
         }
-        buf.clear();
-        section
-            .encode_mc_format(&mut buf, u64::from, 1, 8, 7)
-            .unwrap();
-        assert_eq!(&buf[..2], &[7, 17]);
-        assert_eq!(&buf[2..19], &(0..=16).collect::<Vec<_>>());
-        assert_eq!(buf.len(), 19 + 4096_usize.div_ceil(9) * 8);
+
+        check::<BlockState>(4, bit_width(BlockState::max_raw().into()));
+        check::<BiomeId>(1, 10);
+    }
+
+    #[test]
+    fn growth_reorders_entries_and_drops_unused_values() {
+        let mut section = BiomeContainer::default();
+        for (i, id) in [(3, 10), (1, 20), (2, 30), (0, 20), (2, 10)] {
+            section.set(i, BiomeId::from_index(id));
+        }
+        // Adding a fifth value grows the palette. The first four positions
+        // now use only 20 and 10, and the rest of the section still uses 0.
+        section.set(5, BiomeId::from_index(40));
+        let buf = encoded(&section);
+        assert_eq!(&buf[..6], &[3, 4, 20, 10, 0, 40]);
+        for (i, id) in [20, 20, 10, 10, 0, 40].into_iter().enumerate() {
+            assert_eq!(section.get(i).to_index(), id);
+        }
+    }
+
+    #[test]
+    fn shrink_global_to_local_and_single() {
+        let mut section = BlockStateContainer::default();
+        for id in 1..=256 {
+            section.set(id, BlockState::from_id(id));
+        }
+        section.shrink_to_fit();
+        assert!(matches!(section, PalettedContainer::Direct(_)));
+        for i in 1..256 {
+            section.set(i, BlockState::AIR);
+        }
+        section.shrink_to_fit();
+        assert_eq!(encoded(&section)[0], 4);
+        assert_eq!(section.get(256).id(), 256);
+        section.set(256, BlockState::AIR);
+        section.shrink_to_fit();
+        assert_eq!(encoded(&section), [0, 0]);
     }
 
     #[test]
     fn random_assignments() {
-        const LEN: usize = 100;
-        let range = 0..64;
-
-        let mut rng = rand::rng();
-
-        for _ in 0..20 {
-            let mut p = PalettedContainer::<u32, LEN, { LEN / 2 }>::new();
-
-            let init = rng.random_range(range.clone());
-
-            p.fill(init);
-            let mut a = [init; LEN];
-
-            assert!(check(&p, &a));
-
-            let mut rng = rand::rng();
-
-            for _ in 0..LEN * 10 {
-                let idx = rng.random_range(0..LEN);
-                let val = rng.random_range(range.clone());
-
-                assert_eq!(p.get(idx), p.set(idx, val));
-                assert_eq!(val, p.get(idx));
-                a[idx] = val;
-
-                p.shrink_to_fit();
-
-                assert!(check(&p, &a));
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut section = PalettedContainer::<BiomeId, 100>::default();
+        for range in [4, 16, 64, 512] {
+            let init = BiomeId::from_index(rng.random_range(0..range));
+            section.fill(init);
+            let mut expected = [init; 100];
+            for i in 0..1000 {
+                let idx = rng.random_range(0..100);
+                let value = BiomeId::from_index(rng.random_range(0..range));
+                assert_eq!(section.set(idx, value), expected[idx]);
+                expected[idx] = value;
+                if i % 100 == 0 {
+                    section.shrink_to_fit();
+                }
+                for (j, &entry) in expected.iter().enumerate() {
+                    assert_eq!(section.get(j), entry);
+                }
             }
         }
     }

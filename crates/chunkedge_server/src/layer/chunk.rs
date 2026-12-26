@@ -240,7 +240,7 @@ impl ChunkLayer {
                 entry: oe,
             }),
             Entry::Vacant(ve) => ChunkEntry::Vacant(VacantChunkEntry {
-                height: self.info.height,
+                info: &self.info,
                 messages: &mut self.messages,
                 entry: ve,
             }),
@@ -748,14 +748,14 @@ impl<'a> OccupiedChunkEntry<'a> {
 
 #[derive(Debug)]
 pub struct VacantChunkEntry<'a> {
-    height: u32,
+    info: &'a ChunkLayerInfo,
     messages: &'a mut ChunkLayerMessages,
     entry: VacantEntry<'a, ChunkPos, LoadedChunk>,
 }
 
 impl<'a> VacantChunkEntry<'a> {
     pub fn insert(self, chunk: UnloadedChunk) -> &'a mut LoadedChunk {
-        let mut loaded = LoadedChunk::new(self.height);
+        let mut loaded = LoadedChunk::new(self.info.height, self.info.biome_registry_len);
         loaded.insert(chunk);
 
         self.messages.send_local_infallible(

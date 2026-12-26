@@ -16,7 +16,6 @@ use chunkedge_protocol::packets::play::{
 use chunkedge_protocol::{
     BlockPos, BlockState, ChunkPos, ChunkSectionPos, FixedArray, VariableBitSet,
 };
-use chunkedge_registry::RegistryIdx;
 use chunkedge_registry::biome::BiomeId;
 use parking_lot::Mutex; // Using nonstandard mutex to avoid poisoning API.
 
@@ -36,6 +35,8 @@ pub struct LoadedChunk {
     viewers: Arc<()>,
     /// Block and biome data for the chunk.
     sections: Box<[Section]>,
+    /// Bits per biome ID when this section uses direct biome ID mapping.
+    biome_bits: usize,
     /// Sky light data for the chunk. Light sections have one extra section at
     /// the top and bottom to account for skylight changes above and below the
     /// chunk.
@@ -99,58 +100,24 @@ pub struct Section {
 }
 
 impl Section {
-    fn count_fluids(&self) -> u16 {
-        let mut count = 0;
-
-        match &self.block_states {
-            PalettedContainer::Single(s) => {
-                if s.has_fluid() {
-                    count += SECTION_BLOCK_COUNT as u16;
-                }
-            }
-            PalettedContainer::Indirect(ind) => {
-                for i in 0..SECTION_BLOCK_COUNT {
-                    if ind.get(i).has_fluid() {
-                        count += 1;
-                    }
-                }
-            }
-            PalettedContainer::Direct(dir) => {
-                for s in dir.as_ref() {
-                    if s.has_fluid() {
-                        count += 1;
-                    }
-                }
-            }
+    /// Count both (blocks and fluids) packet fields in one pass over the packed block states.
+    fn block_counts(&self) -> (u16, u16) {
+        if let PalettedContainer::Single(state) = self.block_states {
+            let count = SECTION_BLOCK_COUNT as u16;
+            return (
+                u16::from(!state.is_air()) * count,
+                u16::from(state.has_fluid()) * count,
+            );
         }
-        count
-    }
 
-    fn count_non_air_blocks(&self) -> u16 {
-        let mut count = 0;
-
-        match &self.block_states {
-            PalettedContainer::Single(s) => {
-                if !s.is_air() {
-                    count += SECTION_BLOCK_COUNT as u16;
-                }
-            }
-            PalettedContainer::Indirect(ind) => {
-                for i in 0..SECTION_BLOCK_COUNT {
-                    if !ind.get(i).is_air() {
-                        count += 1;
-                    }
-                }
-            }
-            PalettedContainer::Direct(dir) => {
-                for s in dir.as_ref() {
-                    if !s.is_air() {
-                        count += 1;
-                    }
-                }
-            }
+        let mut blocks = 0;
+        let mut fluids = 0;
+        for i in 0..SECTION_BLOCK_COUNT {
+            let state = self.block_states.get(i);
+            blocks += u16::from(!state.is_air());
+            fluids += u16::from(state.has_fluid());
         }
-        count
+        (blocks, fluids)
     }
 }
 
@@ -177,12 +144,13 @@ impl LightSection {
 }
 
 impl LoadedChunk {
-    pub(crate) fn new(height: u32) -> Self {
+    pub(crate) fn new(height: u32, biome_registry_len: usize) -> Self {
         let section_count = height as usize / 16;
         let light_section_count = section_count + 2;
         Self {
             viewers: Arc::new(()),
             sections: vec![Section::default(); section_count].into(),
+            biome_bits: bit_width(biome_registry_len.saturating_sub(1)),
             // We don't have a full lighting engine implemented so we set all sky light to be
             // NotSet so that no light data is sent to the client and we rely
             // on a hack that sets ambient light to full brightness for all dimensions
@@ -215,7 +183,8 @@ impl LoadedChunk {
             .sections
             .iter_mut()
             .zip(chunk.sections)
-            .map(|(sect, other_sect)| {
+            .map(|(sect, mut other_sect)| {
+                other_sect.biomes.pack_global_ids(self.biome_bits);
                 sect.updates.clear();
 
                 unloaded::Section {
@@ -372,13 +341,7 @@ impl LoadedChunk {
             messages.send_local_infallible(LocalMsg::ChangeBiome { pos }, |buf| {
                 for sect in &self.sections {
                     sect.biomes
-                        .encode_mc_format(
-                            &mut *buf,
-                            |b| b.to_index() as u64,
-                            1,
-                            8,
-                            bit_width(info.biome_registry_len - 1),
-                        )
+                        .encode_mc_format(&mut *buf)
                         .expect("paletted container encode should always succeed");
                 }
             });
@@ -572,30 +535,16 @@ impl LoadedChunk {
             }
 
             for sect in &self.sections {
-                sect.count_non_air_blocks()
-                    .encode(&mut blocks_and_biomes)
-                    .unwrap();
-
-                sect.count_fluids().encode(&mut blocks_and_biomes).unwrap();
+                let (blocks, fluids) = sect.block_counts();
+                blocks.encode(&mut blocks_and_biomes).unwrap();
+                fluids.encode(&mut blocks_and_biomes).unwrap();
 
                 sect.block_states
-                    .encode_mc_format(
-                        &mut blocks_and_biomes,
-                        |b| b.to_raw().into(),
-                        4,
-                        8,
-                        bit_width(BlockState::max_raw().into()),
-                    )
+                    .encode_mc_format(&mut blocks_and_biomes)
                     .expect("paletted container encode should always succeed");
 
                 sect.biomes
-                    .encode_mc_format(
-                        &mut blocks_and_biomes,
-                        |b| b.to_index() as u64,
-                        1,
-                        8,
-                        bit_width(info.biome_registry_len - 1),
-                    )
+                    .encode_mc_format(&mut blocks_and_biomes)
                     .expect("paletted container encode should always succeed");
             }
 
@@ -832,7 +781,10 @@ impl Chunk for LoadedChunk {
         check_biome_oob(self, x, y, z);
 
         let idx = section_index::<16>(x, y, z);
-        let old_biome = self.sections[y as usize / 16].biomes.set(idx, biome);
+        let old_biome =
+            self.sections[y as usize / 16]
+                .biomes
+                .set_with_global_bits(idx, biome, self.biome_bits);
 
         if biome != old_biome {
             self.cached_init_packets.get_mut().clear();
@@ -876,8 +828,10 @@ impl Chunk for LoadedChunk {
 
 #[cfg(test)]
 mod tests {
+    use chunkedge_generated::block::{PropName, PropValue};
     use chunkedge_nbt::compound;
     use chunkedge_protocol::CompressionThreshold;
+    use chunkedge_registry::RegistryIdx;
     use chunkedge_registry::dimension_type::DimensionTypeId;
 
     use super::*;
@@ -901,8 +855,59 @@ mod tests {
     }
 
     #[test]
+    fn global_biome_width_is_independent_of_when_the_palette_grows() {
+        // With 513 registered biomes, global IDs need ten bits even when
+        // the highest ID currently in the section is only 256.
+        let mut chunk = UnloadedChunk::with_height(16);
+        for id in 1..=256 {
+            chunk.sections[0].biomes.set(id, BiomeId::from_index(id));
+        }
+        let mut loaded = LoadedChunk::new(32, 513);
+        loaded.insert(chunk);
+
+        // Grow the second section after loading, then compare both encodings.
+        for id in 1..=256 {
+            loaded.set_biome(
+                id % 16,
+                16 + id / 256,
+                id / 16 % 16,
+                BiomeId::from_index(id as usize),
+            );
+        }
+        let encode = |section: &Section| {
+            let mut buf = vec![];
+            section.biomes.encode_mc_format(&mut buf).unwrap();
+            buf
+        };
+        let first = encode(&loaded.sections[0]);
+        assert_eq!(first[0], 10);
+        assert_eq!(first, encode(&loaded.sections[1]));
+
+        let mut chunk = loaded.remove();
+        chunk.set_biome(15, 15, 15, BiomeId::from_index(512));
+        loaded.insert(chunk);
+        assert_eq!(loaded.biome(0, 1, 0).to_index(), 256);
+        assert_eq!(loaded.biome(15, 15, 15).to_index(), 512);
+    }
+
+    #[test]
+    fn block_counts_include_waterlogged_blocks() {
+        let mut section = Section::default();
+        assert_eq!(section.block_counts(), (0, 0));
+        section.block_states.fill(BlockState::WATER);
+        assert_eq!(section.block_counts(), (4096, 4096));
+        section.block_states.set(0, BlockState::AIR);
+        section.block_states.set(1, BlockState::STONE);
+        section.block_states.set(
+            2,
+            BlockState::OAK_SLAB.set(PropName::Waterlogged, PropValue::True),
+        );
+        assert_eq!(section.block_counts(), (4095, 4094));
+    }
+
+    #[test]
     fn filling_a_mixed_upper_section_uses_local_offsets() {
-        let mut chunk = LoadedChunk::new(48);
+        let mut chunk = LoadedChunk::new(48, 200);
         chunk.set_block_state(3, 0, 7, BlockState::STONE);
         chunk.set_block_state(3, 16, 7, BlockState::STONE);
         chunk.set_block_state(3, 32, 7, BlockState::STONE);
@@ -921,7 +926,7 @@ mod tests {
 
     #[test]
     fn loaded_chunk_unviewed_no_changes() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
 
         chunk.set_block(0, 10, 0, BlockState::MAGMA_BLOCK);
         chunk.assert_no_changes();
@@ -966,7 +971,7 @@ mod tests {
             assert!(!chunk.cached_init_packets.get_mut().is_empty());
         }
 
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
 
         check(&mut chunk, |c| {
             c.set_block_state(0, 4, 0, BlockState::ACACIA_WOOD)
@@ -994,7 +999,7 @@ mod tests {
 
     #[test]
     fn heightmaps_handle_uniform_sections() {
-        let mut chunk = LoadedChunk::new(64);
+        let mut chunk = LoadedChunk::new(64, 200);
         let empty = chunk.build_heightmaps();
         assert_eq!(empty.world_surface, [0; 256]);
         assert_eq!(empty.motion_blocking, [0; 256]);
@@ -1016,7 +1021,7 @@ mod tests {
 
     #[test]
     fn heightmaps_resolve_independently_across_sections() {
-        let mut chunk = LoadedChunk::new(64);
+        let mut chunk = LoadedChunk::new(64, 200);
         chunk.set_block_state(3, 48, 7, BlockState::DANDELION);
         chunk.set_block_state(3, 47, 7, BlockState::OAK_LEAVES);
         chunk.set_block_state(3, 0, 7, BlockState::WATER);
@@ -1035,7 +1040,7 @@ mod tests {
 
     #[test]
     fn encode_heightmap_uses_dynamic_bit_width() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
         chunk.set_block_state(0, 511, 0, BlockState::STONE);
 
         let motion_blocking = chunk.build_heightmaps().motion_blocking;

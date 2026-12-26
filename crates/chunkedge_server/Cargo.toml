@@ -19,6 +19,7 @@ bevy_ecs.workspace = true
 byteorder.workspace = true
 bytes.workspace = true
 derive_more = { workspace = true, features = ["deref", "deref_mut", "from", "into"] }
+indexmap.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
 rustc-hash.workspace = true

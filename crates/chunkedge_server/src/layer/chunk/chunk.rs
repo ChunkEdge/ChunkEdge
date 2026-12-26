@@ -267,11 +267,9 @@ pub(super) const SECTION_BIOME_COUNT: usize = SECTION_BLOCK_COUNT;
 /// The maximum height of a chunk.
 pub const MAX_HEIGHT: u32 = 4096;
 
-pub(super) type BlockStateContainer =
-    PalettedContainer<BlockState, SECTION_BLOCK_COUNT, { SECTION_BLOCK_COUNT / 2 }>;
+pub(super) type BlockStateContainer = PalettedContainer<BlockState, SECTION_BLOCK_COUNT>;
 
-pub(super) type BiomeContainer =
-    PalettedContainer<BiomeId, SECTION_BIOME_COUNT, { SECTION_BIOME_COUNT / 2 }>;
+pub(super) type BiomeContainer = PalettedContainer<BiomeId, SECTION_BIOME_COUNT>;
 
 #[inline]
 #[track_caller]
@@ -340,7 +338,7 @@ mod tests {
         }
 
         let unloaded = UnloadedChunk::with_height(512);
-        let loaded = LoadedChunk::new(512);
+        let loaded = LoadedChunk::new(512, 200);
 
         check(unloaded);
         check(loaded);
@@ -358,7 +356,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn chunk_debug_oob_1() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
         chunk.set_block_state(0, 0, 16, BlockState::AIR);
     }
 
@@ -374,7 +372,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn chunk_debug_oob_3() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
         chunk.set_block_entity(0, 0, 16, None);
     }
 
@@ -390,7 +388,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn chunk_debug_oob_5() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
         chunk.set_biome(0, 0, 16, BiomeId::DEFAULT);
     }
 
@@ -406,7 +404,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn chunk_debug_oob_7() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
         chunk.fill_block_state_section(chunk.height() / 16, BlockState::AIR);
     }
 
@@ -422,7 +420,7 @@ mod tests {
     #[test]
     #[should_panic]
     fn chunk_debug_oob_9() {
-        let mut chunk = LoadedChunk::new(512);
+        let mut chunk = LoadedChunk::new(512, 200);
         chunk.fill_biome_section(chunk.height() / 16, BiomeId::DEFAULT);
     }
 }

@@ -10,7 +10,7 @@ use crate::RegistrySet;
 
 pub(super) fn build(app: &mut App) {
     app.init_resource::<RegistryCodec>()
-        .add_systems(PostUpdate, cache_registry_codec.in_set(RegistrySet));
+        .add_systems(PostStartup, cache_registry_codec.in_set(RegistrySet));
 }
 
 /// Contains the registry codec sent to all players while joining. This contains
@@ -18,10 +18,12 @@ pub(super) fn build(app: &mut App) {
 ///
 /// Generally, end users should not manipulate the registry codec directly. Use
 /// one of the other registry resources instead.
+/// Their entries replace the corresponding codec entries in [`PostStartup`],
+/// before the codec freezes.
 #[derive(Resource, Debug)]
 pub struct RegistryCodec {
-    pub registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
-    // TODO: store this in binary form?
+    registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
+    frozen: bool,
     cached_codec: Compound,
 }
 
@@ -32,6 +34,26 @@ pub struct RegistryValue {
 }
 
 impl RegistryCodec {
+    /// All registry entries, grouped by registry name.
+    pub fn registries(&self) -> &BTreeMap<Ident<String>, Vec<RegistryValue>> {
+        &self.registries
+    }
+
+    /// Returns the registry map for setup. Panics after the codec freezes.
+    #[track_caller]
+    pub fn registries_mut(&mut self) -> &mut BTreeMap<Ident<String>, Vec<RegistryValue>> {
+        assert!(
+            !self.frozen,
+            "RegistryCodec is frozen. Configure registries during Startup."
+        );
+        &mut self.registries
+    }
+
+    /// Consumes the codec and returns its registry entries.
+    pub fn into_registries(self) -> BTreeMap<Ident<String>, Vec<RegistryValue>> {
+        self.registries
+    }
+
     pub fn cached_codec(&self) -> &Compound {
         &self.cached_codec
     }
@@ -42,8 +64,12 @@ impl RegistryCodec {
             .unwrap_or_else(|| panic!("missing registry for {registry_key}"))
     }
 
+    /// # Panics
+    ///
+    /// Panics if the registry is missing or the codec has been frozen.
+    #[track_caller]
     pub fn registry_mut(&mut self, registry_key: Ident<&str>) -> &mut Vec<RegistryValue> {
-        self.registries
+        self.registries_mut()
             .get_mut(registry_key.as_str())
             .unwrap_or_else(|| panic!("missing registry for {registry_key}"))
     }
@@ -51,10 +77,6 @@ impl RegistryCodec {
 
 impl Default for RegistryCodec {
     fn default() -> Self {
-        // TODO: we might want to reorder the biome registry so that the
-        // biome ID match with the actual biomes see https://minecraft.fandom.com/wiki/Biome/ID
-        // maybe this could be handled in the extractor or we just ignore it, since
-        // biomes can be added/removed at runtime.
         let codec = include_bytes!("../extracted/registry_codec.json");
         let compound = serde_json::from_slice::<Compound>(codec)
             .expect("failed to decode vanilla registry codec");
@@ -87,35 +109,32 @@ impl Default for RegistryCodec {
 
         Self {
             registries,
-            // Cache will be created later.
+            frozen: false,
             cached_codec: Compound::new(),
         }
     }
 }
 
 fn cache_registry_codec(codec: ResMut<RegistryCodec>) {
-    if codec.is_changed() {
-        let codec = codec.into_inner();
+    let codec = codec.into_inner();
+    codec.frozen = true;
 
-        codec.cached_codec.clear();
+    for (reg_name, reg) in &codec.registries {
+        let mut value = vec![];
 
-        for (reg_name, reg) in &codec.registries {
-            let mut value = vec![];
-
-            for (id, v) in reg.iter().enumerate() {
-                value.push(compound! {
-                    "id" => id as i32,
-                    "name" => v.name.as_str(),
-                    "element" => v.element.clone(),
-                });
-            }
-
-            let registry = compound! {
-                "type" => reg_name.as_str(),
-                "value" => List::Compound(value),
-            };
-
-            codec.cached_codec.insert(reg_name.as_str(), registry);
+        for (id, v) in reg.iter().enumerate() {
+            value.push(compound! {
+                "id" => id as i32,
+                "name" => v.name.as_str(),
+                "element" => v.element.clone(),
+            });
         }
+
+        let registry = compound! {
+            "type" => reg_name.as_str(),
+            "value" => List::Compound(value),
+        };
+
+        codec.cached_codec.insert(reg_name.as_str(), registry);
     }
 }

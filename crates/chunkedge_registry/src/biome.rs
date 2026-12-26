@@ -1,10 +1,13 @@
-//! Contains biomes and the biome registry. Minecraft's default biomes are added
-//! to the registry by default.
+//! Minecraft's biomes and the biome registry.
+//!
+//! Defaults load in [`PreStartup`]. Customize them in [`Startup`] before
+//! creating chunk layers. The registry freezes in [`PostStartup`] because
+//! chunks and clients must agree on the biome ID at each position.
 //!
 //! ### **NOTE:**
 //! - Modifying the biome registry after the server has started can break
-//!   invariants within instances and clients! Make sure there are no instances
-//!   or clients spawned before mutating.
+//!   invariants within instances and clients, so we freeze the registry
+//!   after startup.
 //! - A biome named "minecraft:plains" must exist. Otherwise, vanilla clients
 //!   will be disconnected.
 
@@ -28,7 +31,7 @@ impl Plugin for BiomePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BiomeRegistry>()
             .add_systems(PreStartup, load_default_biomes)
-            .add_systems(PostUpdate, update_biome_registry.before(RegistrySet));
+            .add_systems(PostStartup, freeze_biome_registry.before(RegistrySet));
     }
 }
 
@@ -51,26 +54,28 @@ fn load_default_biomes(mut reg: ResMut<BiomeRegistry>, codec: Res<RegistryCodec>
     }
 }
 
-fn update_biome_registry(reg: Res<BiomeRegistry>, mut codec: ResMut<RegistryCodec>) {
-    if reg.is_changed() {
-        let biomes = codec.registry_mut(BiomeRegistry::KEY);
+fn freeze_biome_registry(mut reg: ResMut<BiomeRegistry>, mut codec: ResMut<RegistryCodec>) {
+    reg.frozen = true;
+    let biomes = codec.registry_mut(BiomeRegistry::KEY);
 
-        biomes.clear();
+    biomes.clear();
 
-        biomes.extend(reg.iter().map(|(_, name, biome)| {
-            RegistryValue {
-                name: name.into(),
-                element: biome
-                    .serialize(CompoundSerializer)
-                    .expect("failed to serialize biome")
-                    .into(),
-            }
-        }));
-    }
+    biomes.extend(reg.iter().map(|(_, name, biome)| {
+        RegistryValue {
+            name: name.into(),
+            element: biome
+                .serialize(CompoundSerializer)
+                .expect("failed to serialize biome")
+                .into(),
+        }
+    }));
 }
 
+/// Configure this resource in [`Startup`]. Mutable access to its entries
+/// panics once the registry is frozen.
 #[derive(Resource, Default, Debug)]
 pub struct BiomeRegistry {
+    frozen: bool,
     reg: Registry<BiomeId, Biome>,
 }
 
@@ -87,7 +92,12 @@ impl Deref for BiomeRegistry {
 }
 
 impl DerefMut for BiomeRegistry {
+    #[track_caller]
     fn deref_mut(&mut self) -> &mut Self::Target {
+        assert!(
+            !self.frozen,
+            "BiomeRegistry is frozen. Configure biomes during Startup."
+        );
         &mut self.reg
     }
 }

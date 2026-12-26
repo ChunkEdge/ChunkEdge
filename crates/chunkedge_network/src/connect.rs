@@ -383,10 +383,8 @@ async fn handle_login(
 
     let _: SelectKnownPacksC2s = io.recv_configuration().await?;
 
-    // We have chunkedge support for the `worldgen/biome` and `dimension_type`
-    // registries, therefore we use the current state of these registries here
-    // (instead of the default values) This means the server can add/remove
-    // biomes and dimensions at runtime.
+    // Send the biomes and dimension types configured during startup.
+    // These registries are frozen before the server accepts connections.
 
     // BiomeRegistry
     io.send_packet(&RegistryDataS2c {
@@ -436,7 +434,7 @@ async fn handle_login(
     // element data. Some protocol translators forward registry entries to newer
     // clients, and omitted entries force the client to resolve them from local
     // resources for the server's pack version.
-    for (id, entries) in RegistryCodec::default().registries {
+    for (id, entries) in RegistryCodec::default().into_registries() {
         if id == ident!("worldgen/biome") || id == ident!("dimension_type") {
             // We already sent these registries.
             continue;

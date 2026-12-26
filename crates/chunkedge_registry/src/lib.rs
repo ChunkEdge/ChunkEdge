@@ -22,11 +22,9 @@ pub use tags::TagsRegistry;
 
 pub struct RegistryPlugin;
 
-/// The [`SystemSet`] where the [`RegistryCodec`] and [`TagsRegistry`] caches
-/// are rebuilt. Systems that modify the registry codec or tags registry should
-/// run _before_ this.
-///
-/// This set lives in [`PostUpdate`].
+/// In [`PostStartup`], the registry codec is finalized in this set after
+/// the biome and dimension type registries are frozen. In [`PostUpdate`],
+/// this set refreshes the tags packet.
 #[derive(SystemSet, Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct RegistrySet;
 
@@ -171,4 +169,108 @@ pub trait RegistryIdx: Copy + Clone + PartialEq + Eq + PartialOrd + Ord + Hash +
 
     fn to_index(self) -> usize;
     fn from_index(idx: usize) -> Self;
+}
+
+#[cfg(test)]
+mod tests {
+    use chunkedge_ident::ident;
+    use chunkedge_protocol::CompressionThreshold;
+    use chunkedge_server_common::{ServerPlugin, ServerSettings};
+
+    use super::*;
+    use crate::biome::{Biome, BiomePlugin};
+    use crate::dimension_type::{DimensionType, DimensionTypePlugin};
+
+    fn registry_app() -> App {
+        let mut app = App::new();
+        // The registry crate can run without the protocol's compression feature.
+        app.insert_resource(ServerSettings {
+            compression_threshold: CompressionThreshold(-1),
+            ..Default::default()
+        });
+        app.add_plugins((
+            ServerPlugin,
+            RegistryPlugin,
+            BiomePlugin,
+            DimensionTypePlugin,
+        ));
+        app
+    }
+
+    #[test]
+    fn startup_customizations_are_visible_before_login() {
+        let mut app = registry_app();
+        app.add_systems(
+            Startup,
+            |mut biomes: ResMut<BiomeRegistry>, mut dimensions: ResMut<DimensionTypeRegistry>| {
+                assert!(biomes.get(ident!("plains")).is_some());
+                assert!(dimensions.get(ident!("overworld")).is_some());
+                biomes
+                    .insert(ident!("test:grove"), Biome::default())
+                    .unwrap();
+                dimensions
+                    .insert(ident!("test:sky"), DimensionType::default())
+                    .unwrap();
+            },
+        );
+        app.add_systems(
+            PostStartup,
+            (|biomes: Res<BiomeRegistry>,
+              dimensions: Res<DimensionTypeRegistry>,
+              codec: Res<RegistryCodec>| {
+                let biome = biomes.index_of(ident!("test:grove")).unwrap();
+                let dimension = dimensions.index_of(ident!("test:sky")).unwrap();
+                assert_eq!(
+                    codec.registry(BiomeRegistry::KEY)[biome.to_index()]
+                        .name
+                        .as_str(),
+                    "test:grove"
+                );
+                assert_eq!(
+                    codec.registry(DimensionTypeRegistry::KEY)[dimension.to_index()]
+                        .name
+                        .as_str(),
+                    "test:sky"
+                );
+            })
+            .after(RegistrySet),
+        );
+        app.update();
+        app.update();
+        assert!(
+            app.world()
+                .resource::<BiomeRegistry>()
+                .get(ident!("test:grove"))
+                .is_some()
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "BiomeRegistry is frozen")]
+    fn cannot_add_biomes_after_startup() {
+        let mut app = registry_app();
+        app.update();
+        app.world_mut()
+            .resource_mut::<BiomeRegistry>()
+            .insert(ident!("test:late"), Biome::default());
+    }
+
+    #[test]
+    #[should_panic(expected = "DimensionTypeRegistry is frozen")]
+    fn cannot_edit_dimension_types_after_startup() {
+        let mut app = registry_app();
+        app.update();
+        app.world_mut().resource_mut::<DimensionTypeRegistry>()[ident!("overworld")].height = 16;
+    }
+
+    #[test]
+    #[should_panic(expected = "RegistryCodec is frozen")]
+    fn cannot_bypass_freeze_through_codec() {
+        let mut app = registry_app();
+        app.update();
+        app.world_mut()
+            .resource_mut::<RegistryCodec>()
+            .registry_mut(BiomeRegistry::KEY)
+            .clear();
+    }
 }

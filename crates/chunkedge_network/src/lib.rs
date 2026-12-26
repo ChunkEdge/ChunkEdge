@@ -27,7 +27,9 @@ use chunkedge_protocol::text::IntoText;
 use chunkedge_server::client::{ClientBundle, ClientBundleArgs, Properties, SpawnClientsSet};
 use chunkedge_server::registry::biome::{Biome, BiomeId};
 use chunkedge_server::registry::dimension_type::{DimensionType, DimensionTypeId};
-use chunkedge_server::registry::{BiomeRegistry, DimensionTypeRegistry, Registry, TagsRegistry};
+use chunkedge_server::registry::{
+    BiomeRegistry, DimensionTypeRegistry, Registry, RegistrySet, TagsRegistry,
+};
 use chunkedge_server::{
     CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text,
     entity::EntityManager,
@@ -157,7 +159,7 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 
     // Start accepting connections in `PostStartup` to allow user startup code to
     // run first.
-    app.add_systems(PostStartup, start_accept_loop);
+    app.add_systems(PostStartup, start_accept_loop.after(RegistrySet));
 
     // Start the loop that will broadcast messages for the LAN discovery list.
     app.add_systems(PostStartup, start_broadcast_to_lan_loop);

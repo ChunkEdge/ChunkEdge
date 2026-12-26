@@ -1,10 +1,11 @@
-//! Contains dimension types and the dimension type registry. Minecraft's
-//! default dimensions are added to the registry by default.
+//! Minecraft's dimension types and the dimension type registry.
 //!
-//! ### **NOTE:**
-//! - Modifying the dimension type registry after the server has started can
-//!   break invariants within instances and clients! Make sure there are no
-//!   instances or clients spawned before mutating.
+//! Vanilla Minecraft's defaults are load in [`PreStartup`] by default.
+//! Customize them in [`Startup`] before creating chunk layers. The
+//! registry freezes in [`PostStartup`] because layers and clients must
+//! agree on dimension IDs and world heights. Modifying the dimension
+//! type registry after the server has started could break invariants
+//! within instances and clients.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::LazyLock;
@@ -26,8 +27,8 @@ impl Plugin for DimensionTypePlugin {
         app.init_resource::<DimensionTypeRegistry>()
             .add_systems(PreStartup, load_default_dimension_types)
             .add_systems(
-                PostUpdate,
-                update_dimension_type_registry.before(RegistrySet),
+                PostStartup,
+                freeze_dimension_type_registry.before(RegistrySet),
             );
     }
 }
@@ -51,31 +52,31 @@ fn load_default_dimension_types(mut reg: ResMut<DimensionTypeRegistry>, codec: R
     }
 }
 
-/// Updates the registry codec as the dimension type registry is modified by
-/// users.
-fn update_dimension_type_registry(
-    reg: Res<DimensionTypeRegistry>,
+fn freeze_dimension_type_registry(
+    mut reg: ResMut<DimensionTypeRegistry>,
     mut codec: ResMut<RegistryCodec>,
 ) {
-    if reg.is_changed() {
-        let dimension_types = codec.registry_mut(DimensionTypeRegistry::KEY);
+    reg.frozen = true;
+    let dimension_types = codec.registry_mut(DimensionTypeRegistry::KEY);
 
-        dimension_types.clear();
+    dimension_types.clear();
 
-        dimension_types.extend(reg.iter().map(|(_, name, dim)| {
-            RegistryValue {
-                name: name.into(),
-                element: dim
-                    .serialize(CompoundSerializer)
-                    .expect("failed to serialize dimension type")
-                    .into(),
-            }
-        }));
-    }
+    dimension_types.extend(reg.iter().map(|(_, name, dim)| {
+        RegistryValue {
+            name: name.into(),
+            element: dim
+                .serialize(CompoundSerializer)
+                .expect("failed to serialize dimension type")
+                .into(),
+        }
+    }));
 }
 
+/// Configure this resource in [`Startup`]. Mutable access to its entries
+/// panics once the registry is frozen.
 #[derive(Resource, Default, Debug)]
 pub struct DimensionTypeRegistry {
+    frozen: bool,
     reg: Registry<DimensionTypeId, DimensionType>,
 }
 
@@ -116,7 +117,12 @@ impl Deref for DimensionTypeRegistry {
 }
 
 impl DerefMut for DimensionTypeRegistry {
+    #[track_caller]
     fn deref_mut(&mut self) -> &mut Self::Target {
+        assert!(
+            !self.frozen,
+            "DimensionTypeRegistry is frozen. Configure dimension types during Startup."
+        );
         &mut self.reg
     }
 }

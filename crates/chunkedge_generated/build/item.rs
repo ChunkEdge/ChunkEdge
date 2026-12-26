@@ -26,51 +26,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let item_kind_count = items.len();
 
-    let item_kind_from_raw_id_arms = items
-        .iter()
-        .map(|item| {
-            let id = &item.id;
-            let name = ident(item.name.to_pascal_case());
-
-            quote! {
-                #id => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let item_kind_to_raw_id_arms = items
-        .iter()
-        .map(|item| {
-            let id = &item.id;
-            let name = ident(item.name.to_pascal_case());
-
-            quote! {
-                Self::#name => #id,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let item_kind_from_str_arms = items
-        .iter()
-        .map(|item| {
-            let str_name = &item.name;
-            let name = ident(str_name.to_pascal_case());
-            quote! {
-                #str_name => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let item_kind_to_str_arms = items
-        .iter()
-        .map(|item| {
-            let str_name = &item.name;
-            let name = ident(str_name.to_pascal_case());
-            quote! {
-                Self::#name => #str_name,
-            }
-        })
-        .collect::<TokenStream>();
+    let item_kind_ids = crate::registry_ids("item", items.iter().map(|item| item.id))?;
 
     let item_kind_to_translation_key_arms = items
         .iter()
@@ -83,10 +39,10 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let item_kind_variants = items
+    let (item_kind_names, item_kind_variants): (Vec<_>, Vec<_>) = items
         .iter()
-        .map(|item| ident(item.name.to_pascal_case()))
-        .collect::<Vec<_>>();
+        .map(|item| (&item.name, ident(item.name.to_pascal_case())))
+        .unzip();
 
     let item_kind_to_max_stack_arms = items
         .iter()
@@ -146,7 +102,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         #[repr(u16)]
         pub enum ItemKind {
             #[default]
-            #(#item_kind_variants,)*
+            #(#item_kind_variants = #item_kind_ids,)*
         }
 
         #[doc = "Contains food information about an item."]
@@ -161,22 +117,23 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             pub snack: bool,
         }
 
+        static ITEMS_BY_NAME: phf::Map<&'static str, ItemKind> = phf::phf_map! {
+            #(#item_kind_names => ItemKind::#item_kind_variants,)*
+        };
+
+        static ITEMS_BY_ID: [ItemKind; #item_kind_count] = ItemKind::ALL;
+
         impl ItemKind {
-            #[doc = "Constructs a item kind from a raw item ID."]
+            #[doc = "Constructs an item kind from a raw item ID."]
             #[doc = ""]
             #[doc = "If the given ID is invalid, `None` is returned."]
             pub const fn from_raw(id: u16) -> Option<Self> {
-                match id {
-                    #item_kind_from_raw_id_arms
-                    _ => None
-                }
+                crate::registry_id::lookup(&ITEMS_BY_ID, id as u32)
             }
 
             #[doc = "Gets the raw item ID from the item kind"]
             pub const fn to_raw(self) -> u16 {
-                match self {
-                    #item_kind_to_raw_id_arms
-                }
+                self as u16
             }
 
             /// Construct an item kind for its `snake_case` name.
@@ -184,16 +141,13 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             /// Returns `None` if the name is invalid.
             #[allow(clippy::should_implement_trait)]
             pub fn from_str(name: &str) -> Option<ItemKind> {
-                match name {
-                    #item_kind_from_str_arms
-                    _ => None
-                }
+                ITEMS_BY_NAME.get(name).copied()
             }
 
             /// Gets the `snake_case` name of this item kind.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #item_kind_to_str_arms
+                    #(Self::#item_kind_variants => #item_kind_names,)*
                 }
             }
 

@@ -17,59 +17,18 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let sound_count = sounds.len();
 
-    let sound_from_raw_id_arms = sounds
+    let sound_ids = crate::registry_ids("sound", sounds.iter().map(|sound| sound.id))?;
+
+    let (sound_names, sound_variants): (Vec<_>, Vec<_>) = sounds
         .iter()
         .map(|sound| {
-            let id = &sound.id;
-            let name = ident(sound.name.to_pascal_case());
-
-            quote! {
-                #id => Some(Self::#name),
-            }
+            (
+                // TODO: put the full resource identifier in the extracted JSON.
+                format!("minecraft:{}", sound.name),
+                ident(sound.name.to_pascal_case()),
+            )
         })
-        .collect::<TokenStream>();
-
-    let sound_to_raw_id_arms = sounds
-        .iter()
-        .map(|sound| {
-            let id = &sound.id;
-            let name = ident(sound.name.to_pascal_case());
-
-            quote! {
-                Self::#name => #id,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let sound_from_ident_arms = sounds
-        .iter()
-        .map(|sound| {
-            // TODO: put the full resource identifier in the extracted JSON.
-            let path_name = &sound.name;
-            let ident_name = format!("minecraft:{}", sound.name);
-
-            let name = ident(path_name.to_pascal_case());
-            quote! {
-                #ident_name => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let sound_to_ident_arms = sounds
-        .iter()
-        .map(|sound| {
-            let str_name = &sound.name;
-            let name = ident(str_name.to_pascal_case());
-            quote! {
-                Self::#name => ident!(#str_name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let sound_variants = sounds
-        .iter()
-        .map(|sound| ident(sound.name.to_pascal_case()))
-        .collect::<Vec<_>>();
+        .unzip();
 
     Ok(quote! {
         use chunkedge_ident::{Ident, ident};
@@ -77,42 +36,41 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
         #[doc = "Represents a sound from the game"]
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u16)]
         pub enum Sound {
-            #(#sound_variants,)*
+            #(#sound_variants = #sound_ids,)*
         }
 
+        static SOUNDS_BY_IDENT: phf::Map<&'static str, Sound> = phf::phf_map! {
+            #(#sound_names => Sound::#sound_variants,)*
+        };
+
+        static SOUNDS_BY_ID: [Sound; #sound_count] = Sound::ALL;
+
         impl Sound {
-            #[doc = "Constructs a sound from a raw item ID."]
+            #[doc = "Constructs a sound from a raw sound ID."]
             #[doc = ""]
             #[doc = "If the given ID is invalid, `None` is returned."]
             pub const fn from_raw(id: u16) -> Option<Self> {
-                match id {
-                    #sound_from_raw_id_arms
-                    _ => None
-                }
+                crate::registry_id::lookup(&SOUNDS_BY_ID, id as u32)
             }
 
             #[doc = "Gets the raw sound ID from the sound"]
             pub const fn to_raw(self) -> u16 {
-                match self {
-                    #sound_to_raw_id_arms
-                }
+                self as u16
             }
 
-            /// Construct a sound from its `snake_case` name.
+            /// Construct a sound from its identifier.
             ///
             /// Returns `None` if the name is invalid.
             pub fn from_ident(id: Ident<&str>) -> Option<Self> {
-                match id.as_str() {
-                    #sound_from_ident_arms
-                    _ => None
-                }
+                SOUNDS_BY_IDENT.get(id.as_str()).copied()
             }
 
             #[doc = "Gets the identifier of this sound."]
             pub const fn to_ident(self) -> Ident<&'static str> {
                 match self {
-                    #sound_to_ident_arms
+                    #(Self::#sound_variants => ident!(#sound_names),)*
                 }
             }
 

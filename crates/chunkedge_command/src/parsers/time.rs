@@ -59,7 +59,10 @@ impl CommandArg for Time {
     }
 
     fn display() -> Parser<'static> {
-        Parser::Time { min: 0 }
+        Parser::Time {
+            min: Some(0),
+            max: None,
+        }
     }
 }
 

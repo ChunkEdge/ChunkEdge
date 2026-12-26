@@ -11,10 +11,10 @@ pub mod __private {
 
 extern crate self as chunkedge_protocol;
 
-mod biome_pos;
 pub mod block_pos;
 pub mod chunk_pos;
 pub mod chunk_section_pos;
+pub mod custom_payload;
 pub mod decode;
 mod difficulty;
 mod direction;
@@ -34,7 +34,8 @@ use std::io::Write;
 
 pub use anyhow;
 use anyhow::Context;
-pub use biome_pos::BiomePos;
+/// Biome cells use the same coordinates as blocks.
+pub type BiomePos = BlockPos;
 pub use block::{BlockKind, BlockState};
 pub use block_pos::BlockPos;
 pub use bytes;
@@ -78,11 +79,11 @@ pub use uuid;
 pub const MAX_PACKET_SIZE: i32 = 2_i32.pow(21) - 1; // (the maximum that can be sent in a 3-byte VarInt)
 
 /// The Minecraft protocol version this library currently targets.
-pub const PROTOCOL_VERSION: i32 = 777;
+pub const PROTOCOL_VERSION: i32 = 778;
 
 /// The stringified name of the Minecraft version this library currently
 /// targets.
-pub const MINECRAFT_VERSION: &str = "26.3";
+pub const MINECRAFT_VERSION: &str = "26.4";
 
 /// How large a packet should be before it is compressed by the packet encoder.
 ///
@@ -287,7 +288,7 @@ mod tests {
         enc.append_packet(&TestPacket::new("second")).unwrap();
         buf.unsplit(enc.take());
         #[cfg(feature = "encryption")]
-        enc.enable_encryption(&CRYPT_KEY);
+        enc.enable_encryption(&CRYPT_KEY, &[1; 16]);
         enc.append_packet(&TestPacket::new("third")).unwrap();
         enc.prepend_packet(&TestPacket::new("fourth")).unwrap();
 
@@ -305,7 +306,7 @@ mod tests {
         check_test_packet(&mut dec, "second");
 
         #[cfg(feature = "encryption")]
-        dec.enable_encryption(&CRYPT_KEY);
+        dec.enable_encryption(&CRYPT_KEY, &[1; 16]);
 
         check_test_packet(&mut dec, "fourth");
         check_test_packet(&mut dec, "third");

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use chunkedge_binary::{Decode, Encode};
+use chunkedge_binary::{Bounded, Decode, Encode};
 
 use crate::{ChunkPos, Packet};
 
@@ -14,5 +14,5 @@ pub struct ChunkBiome<'a> {
     #[packet(with = crate::chunk_pos::packed)]
     pub pos: ChunkPos,
     /// Chunk data structure, with sections containing only the `Biomes` field.
-    pub data: &'a [u8],
+    pub data: Bounded<&'a [u8], 2097152>,
 }

@@ -1,9 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chunkedge_build_utils::{ident, rerun_if_changed};
 use heck::{ToPascalCase, ToShoutySnakeCase};
 use proc_macro2::TokenStream;
-use quote::{ToTokens, quote};
+use quote::quote;
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -25,19 +26,9 @@ struct Block {
     states: Vec<State>,
 }
 
-impl Block {
-    pub(crate) fn min_state_id(&self) -> u16 {
-        self.states.iter().map(|s| s.id).min().unwrap()
-    }
-
-    pub(crate) fn max_state_id(&self) -> u16 {
-        self.states.iter().map(|s| s.id).max().unwrap()
-    }
-}
-
 #[derive(Deserialize, Clone, Debug)]
 struct BlockEntityKind {
-    id: u32,
+    id: u8,
     ident: String,
     name: String,
 }
@@ -80,15 +71,56 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         block_entity_types,
     } = serde_json::from_str(include_str!("../extracted/blocks.json"))?;
 
-    let max_state_id = blocks.iter().map(|b| b.max_state_id()).max().unwrap();
+    let (block_kind_names, block_kind_variants): (Vec<_>, Vec<_>) = blocks
+        .iter()
+        .map(|block| (&block.name, ident(block.name.to_pascal_case())))
+        .unzip();
+    let block_kind_ids = crate::registry_ids("block", blocks.iter().map(|block| block.id))?;
+    let default_states = blocks.iter().map(|block| block.default_state_id);
 
-    let mut fluid_states = vec![0_u64; (usize::from(max_state_id) + 1).div_ceil(64)];
-    for state in blocks.iter().flat_map(|block| &block.states) {
-        if state.has_fluid {
-            fluid_states[usize::from(state.id) / 64] |= 1_u64 << (state.id % 64);
+    // Both lookup tables and the property calculations rely on dense, ordered IDs.
+    let mut state_kinds = Vec::new();
+    for (index, block) in blocks.iter().enumerate() {
+        anyhow::ensure!(
+            block
+                .states
+                .iter()
+                .any(|state| state.id == block.default_state_id),
+            "default state {} does not belong to {}",
+            block.default_state_id,
+            block.name
+        );
+        for state in &block.states {
+            anyhow::ensure!(
+                usize::from(state.id) == state_kinds.len(),
+                "expected state ID {} for {}, got {}",
+                state_kinds.len(),
+                block.name,
+                state.id
+            );
+            state_kinds.push(&block_kind_variants[index]);
         }
     }
-    let fluid_states_len = fluid_states.len();
+
+    let state_count = state_kinds.len();
+    anyhow::ensure!(state_count > 0, "missing block states");
+    let max_state_id = u16::try_from(state_count - 1)?;
+    let word_count = state_count.div_ceil(64);
+    let state_bitset = |matches: fn(&State) -> bool| {
+        let mut words = vec![0_u64; word_count];
+        for state in blocks.iter().flat_map(|block| &block.states) {
+            if matches(state) {
+                words[usize::from(state.id) / 64] |= 1_u64 << (state.id % 64);
+            }
+        }
+        words
+    };
+
+    let fluid_states = state_bitset(|s| s.has_fluid);
+    let opaque_states = state_bitset(|s| s.opaque);
+    let replaceable_states = state_bitset(|s| s.replaceable);
+    let motion_blocking_states = state_bitset(|s| s.blocks_motion);
+    let motion_blocking_no_leaves_states = state_bitset(|s| s.blocks_motion_no_leaves);
 
     let kind_to_translation_key_arms = blocks
         .iter()
@@ -98,28 +130,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             quote! {
                 Self::#kind => #translation_key,
             }
-        })
-        .collect::<TokenStream>();
-
-    let state_to_kind_arms = blocks
-        .iter()
-        .map(|b| {
-            let name = ident(b.name.to_pascal_case());
-            let mut token_stream = TokenStream::new();
-
-            let min_id = b.min_state_id();
-            let max_id = b.max_state_id();
-
-            if min_id == max_id {
-                quote!(#min_id).to_tokens(&mut token_stream);
-            } else {
-                for id in min_id..max_id {
-                    quote!(#id | ).to_tokens(&mut token_stream);
-                }
-                quote!(#max_id).to_tokens(&mut token_stream);
-            }
-            quote!(=> BlockKind::#name,).to_tokens(&mut token_stream);
-            token_stream
         })
         .collect::<TokenStream>();
 
@@ -133,57 +143,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                     #id => #luminance,
                 }
             })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_opaque_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().filter(|s| !s.opaque).map(|s| {
-                let id = s.id;
-                quote! {
-                    #id => false,
-                }
-            })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_replaceable_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().filter(|s| s.replaceable).map(|s| {
-                let id = s.id;
-                quote! {
-                    #id => true,
-                }
-            })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_blocks_motion_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().filter(|s| s.blocks_motion).map(|s| {
-                let id = s.id;
-                quote! {
-                    #id => true,
-                }
-            })
-        })
-        .collect::<TokenStream>();
-
-    let state_to_blocks_motion_no_leaves_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states
-                .iter()
-                .filter(|s| s.blocks_motion_no_leaves)
-                .map(|s| {
-                    let id = s.id;
-                    quote! {
-                        #id => true,
-                    }
-                })
         })
         .collect::<TokenStream>();
 
@@ -204,18 +163,29 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let shape_count = shapes.len();
 
-    let state_to_collision_shapes_arms = blocks
-        .iter()
-        .flat_map(|b| {
-            b.states.iter().map(|s| {
-                let id = s.id;
-                let collision_shapes = &s.collision_shapes;
-                quote! {
-                    #id => &[#(#collision_shapes),*],
-                }
-            })
-        })
-        .collect::<TokenStream>();
+    // Share identical ordered lists of shape indices across block states.
+    let mut list_ids = BTreeMap::new();
+    let mut shape_lists = Vec::new();
+    let mut state_shape_lists = vec![0_u16; state_count];
+    for state in blocks.iter().flat_map(|block| &block.states) {
+        let indices = state.collision_shapes.as_slice();
+        let list_id = match list_ids.entry(indices) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                anyhow::ensure!(
+                    indices.iter().all(|&i| usize::from(i) < shape_count),
+                    "invalid collision shape index for block state {}",
+                    state.id
+                );
+                let id = u16::try_from(shape_lists.len())?;
+                shape_lists.push(quote! { &[#(#indices),*] });
+                entry.insert(id);
+                id
+            }
+        };
+        state_shape_lists[usize::from(state.id)] = list_id;
+    }
+    let shape_list_count = shape_lists.len();
 
     let get_arms = blocks
         .iter()
@@ -228,7 +198,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 .iter()
                 .map(|p| {
                     let prop_name = ident(p.name.to_pascal_case());
-                    let min_state_id = b.min_state_id();
+                    let min_state_id = b.states[0].id;
                     let product: u16 = b
                         .properties
                         .iter()
@@ -276,7 +246,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 .iter()
                 .map(|p| {
                     let prop_name = ident(p.name.to_pascal_case());
-                    let min_state_id = b.min_state_id();
+                    let min_state_id = b.states[0].id;
                     let product: u16 = b
                         .properties
                         .iter()
@@ -362,44 +332,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let kind_to_state_arms = blocks
-        .iter()
-        .map(|b| {
-            let kind = ident(b.name.to_pascal_case());
-            let state = ident(b.name.to_shouty_snake_case());
-            quote! {
-                BlockKind::#kind => BlockState::#state,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_kind_variants = blocks
-        .iter()
-        .map(|b| ident(b.name.to_pascal_case()))
-        .collect::<Vec<_>>();
-
-    let block_kind_from_str_arms = blocks
-        .iter()
-        .map(|b| {
-            let name = &b.name;
-            let name_ident = ident(name.to_pascal_case());
-            quote! {
-                #name => Some(BlockKind::#name_ident),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_kind_to_str_arms = blocks
-        .iter()
-        .map(|b| {
-            let name = &b.name;
-            let name_ident = ident(name.to_pascal_case());
-            quote! {
-                BlockKind::#name_ident => #name,
-            }
-        })
-        .collect::<TokenStream>();
-
     let block_kind_props_arms = blocks
         .iter()
         .filter(|&b| !b.properties.is_empty())
@@ -438,80 +370,21 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let block_kind_from_raw_arms = blocks
+    let block_entity_count = block_entity_types.len();
+    let block_entity_ids = crate::registry_ids(
+        "block entity",
+        block_entity_types.iter().map(|entity| entity.id),
+    )?;
+    let (block_entity_idents, block_entity_variants): (Vec<_>, Vec<_>) = block_entity_types
         .iter()
-        .map(|block| {
-            let name = ident(block.name.to_pascal_case());
-            let id = block.id;
-
-            quote! {
-                #id => Some(BlockKind::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_variants = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let name = ident(block_entity.name.to_pascal_case());
-            let doc = format!(
-                "The block entity type `{}` (ID {}).",
-                block_entity.name, block_entity.id
-            );
-            quote! {
-                #[doc = #doc]
-                #name,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_from_id_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let id = block_entity.id;
-            let name = ident(block_entity.name.to_pascal_case());
-
-            quote! {
-                #id => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_to_id_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let id = block_entity.id;
-            let name = ident(block_entity.name.to_pascal_case());
-
-            quote! {
-                Self::#name => #id,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_from_ident_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let name = ident(block_entity.name.to_pascal_case());
-            let ident = &block_entity.ident;
-
-            quote! {
-                #ident => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let block_entity_kind_to_ident_arms = block_entity_types
-        .iter()
-        .map(|block_entity| {
-            let name = ident(block_entity.name.to_pascal_case());
-            let ident = &block_entity.ident;
-
-            quote! {
-                Self::#name => ident!(#ident),
-            }
-        })
-        .collect::<TokenStream>();
+        .map(|entity| (&entity.ident, ident(entity.name.to_pascal_case())))
+        .unzip();
+    let block_entity_docs = block_entity_types.iter().map(|entity| {
+        format!(
+            "The block entity type `{}` (ID {}).",
+            entity.name, entity.id
+        )
+    });
 
     let block_kind_count = blocks.len();
 
@@ -525,26 +398,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .map(|&name| ident(name.to_pascal_case()))
         .collect::<Vec<_>>();
 
-    let prop_name_from_str_arms = prop_names
-        .iter()
-        .map(|&name| {
-            let ident = ident(name.to_pascal_case());
-            quote! {
-                #name => Some(PropName::#ident),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let prop_name_to_str_arms = prop_names
-        .iter()
-        .map(|&name| {
-            let ident = ident(name.to_pascal_case());
-            quote! {
-                PropName::#ident => #name,
-            }
-        })
-        .collect::<TokenStream>();
-
     let prop_name_count = prop_names.len();
 
     let prop_values = blocks
@@ -557,26 +410,6 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|val| ident(val.to_pascal_case()))
         .collect::<Vec<_>>();
-
-    let prop_value_from_str_arms = prop_values
-        .iter()
-        .map(|val| {
-            let ident = ident(val.to_pascal_case());
-            quote! {
-                #val => Some(PropValue::#ident),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let prop_value_to_str_arms = prop_values
-        .iter()
-        .map(|val| {
-            let ident = ident(val.to_pascal_case());
-            quote! {
-                PropValue::#ident => #val,
-            }
-        })
-        .collect::<TokenStream>();
 
     let prop_value_from_u16_arms = prop_values
         .iter()
@@ -611,16 +444,28 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Hash)]
         pub struct BlockState(u16);
 
-        static SHAPES: &[Aabb; #shape_count] = &[
-            #(#shapes,)*
-        ];
+        static STATE_KINDS: [BlockKind; #state_count] = {
+            use BlockKind::*;
+            [#(#state_kinds),*]
+        };
+        static DEFAULT_STATES: [BlockState; #block_kind_count] = [#(BlockState(#default_states)),*];
+
+        static SHAPES: [Aabb; #shape_count] = [#(#shapes,)*];
+        static SHAPE_LISTS: [&[u16]; #shape_list_count] = [#(#shape_lists,)*];
+        static STATE_SHAPE_LISTS: [u16; #state_count] = [#(#state_shape_lists),*];
+
+        // Keep one shared copy of each table even in unoptimized builds.
+        type StateBitset = [u64; #word_count];
+        static FLUID_STATES: StateBitset = [#(#fluid_states),*];
+        static OPAQUE_STATES: StateBitset = [#(#opaque_states),*];
+        static REPLACEABLE_STATES: StateBitset = [#(#replaceable_states),*];
+        static MOTION_BLOCKING_STATES: StateBitset = [#(#motion_blocking_states),*];
+        static MOTION_BLOCKING_NO_LEAVES_STATES: StateBitset = [#(#motion_blocking_no_leaves_states),*];
 
         impl BlockState {
             #[doc = "Returns the default block state for a given block type."]
             pub const fn from_kind(kind: BlockKind) -> Self {
-                match kind {
-                    #kind_to_state_arms
-                }
+                DEFAULT_STATES[kind.to_raw() as usize]
             }
 
             #[doc = "Constructs a block state from a raw block state ID."]
@@ -636,10 +481,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
             #[doc = "Returns the [`BlockKind`] of this block state."]
             pub const fn to_kind(self) -> BlockKind {
-                match self.0 {
-                    #state_to_kind_arms
-                    _ => unreachable!(),
-                }
+                STATE_KINDS[self.0 as usize]
             }
 
             #[doc = "Converts this block state to its underlying raw block state ID."]
@@ -701,47 +543,34 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
                 matches!(self.to_kind(), BlockKind::Water | BlockKind::Lava)
             }
 
+            const fn in_bitset(self, states: &StateBitset) -> bool {
+                states[self.0 as usize / 64] & (1_u64 << (self.0 % 64)) != 0
+            }
+
             #[doc = "Whether this block state's fluid state is non-empty, including aquatic plants and waterlogged blocks."]
             pub const fn has_fluid(self) -> bool {
-                const FLUID_STATES: [u64; #fluid_states_len] = [#(#fluid_states),*];
-                FLUID_STATES[self.0 as usize / 64] & (1_u64 << (self.0 % 64)) != 0
+                self.in_bitset(&FLUID_STATES)
             }
 
             pub const fn is_opaque(self) -> bool {
-                match self.0 {
-                    #state_to_opaque_arms
-                    _ => true,
-                }
+                self.in_bitset(&OPAQUE_STATES)
             }
 
             pub const fn is_replaceable(self) -> bool {
-                match self.0 {
-                    #state_to_replaceable_arms
-                    _ => false,
-                }
+                self.in_bitset(&REPLACEABLE_STATES)
             }
 
             pub const fn blocks_motion(self) -> bool {
-                match self.0 {
-                    #state_to_blocks_motion_arms
-                    _ => false,
-                }
+                self.in_bitset(&MOTION_BLOCKING_STATES)
             }
 
             pub const fn blocks_motion_no_leaves(self) -> bool {
-                match self.0 {
-                    #state_to_blocks_motion_no_leaves_arms
-                    _ => false,
-                }
+                self.in_bitset(&MOTION_BLOCKING_NO_LEAVES_STATES)
             }
 
             pub fn collision_shapes(self) -> impl ExactSizeIterator<Item = Aabb> + FusedIterator + Clone {
-                let shape_idxs: &'static [u16] = match self.0 {
-                    #state_to_collision_shapes_arms
-                    _ => &[],
-                };
-
-                shape_idxs.into_iter().map(|idx| SHAPES[*idx as usize])
+                let list_id = STATE_SHAPE_LISTS[self.0 as usize];
+                SHAPE_LISTS[list_id as usize].iter().map(|&idx| SHAPES[idx as usize])
             }
 
             pub const fn luminance(self) -> u8 {
@@ -768,25 +597,29 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
         #[doc = "An enumeration of all block kinds."]
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u16)]
         pub enum BlockKind {
-            #(#block_kind_variants,)*
+            #(#block_kind_variants = #block_kind_ids,)*
         }
+
+        static BLOCK_KINDS_BY_NAME: phf::Map<&'static str, BlockKind> = phf::phf_map! {
+            #(#block_kind_names => BlockKind::#block_kind_variants,)*
+        };
+
+        static BLOCK_KINDS_BY_ID: [BlockKind; #block_kind_count] = BlockKind::ALL;
 
         impl BlockKind {
             /// Construct a block kind from its `snake_case` name.
             ///
             /// Returns `None` if the name is invalid.
             pub fn from_str(name: &str) -> Option<Self> {
-                match name {
-                    #block_kind_from_str_arms
-                    _ => None
-                }
+                BLOCK_KINDS_BY_NAME.get(name).copied()
             }
 
             /// Get the `snake_case` name of this block kind.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #block_kind_to_str_arms
+                    #(Self::#block_kind_variants => #block_kind_names,)*
                 }
             }
 
@@ -842,13 +675,10 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #[doc = ""]
             #[doc = "If the given ID is invalid, `None` is returned."]
             pub const fn from_raw(id: u16) -> Option<Self> {
-                match id {
-                    #block_kind_from_raw_arms
-                    _ => None,
-                }
+                crate::registry_id::lookup(&BLOCK_KINDS_BY_ID, id as u32)
             }
 
-            #[doc = "Converts this block kind to its underlying raw block state ID."]
+            #[doc = "Converts this block kind to its underlying raw block kind ID."]
             #[doc = ""]
             #[doc = "The original block kind can be recovered with [`BlockKind::from_raw`]."]
             pub const fn to_raw(self) -> u16 {
@@ -880,22 +710,22 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#prop_name_variants,)*
         }
 
+        static PROP_NAMES: phf::Map<&'static str, PropName> = phf::phf_map! {
+            #(#prop_names => PropName::#prop_name_variants,)*
+        };
+
         impl PropName {
             /// Construct a property name from its `snake_case` name.
             ///
             /// Returns `None` if the given name is not valid.
             pub fn from_str(name: &str) -> Option<Self> {
-                // TODO: match on str in const fn.
-                match name {
-                    #prop_name_from_str_arms
-                    _ => None,
-                }
+                PROP_NAMES.get(name).copied()
             }
 
             /// Get the `snake_case` name of this property name.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #prop_name_to_str_arms
+                    #(Self::#prop_name_variants => #prop_names,)*
                 }
             }
 
@@ -911,21 +741,22 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
             #(#prop_value_variants,)*
         }
 
+        static PROP_VALUES: phf::Map<&'static str, PropValue> = phf::phf_map! {
+            #(#prop_values => PropValue::#prop_value_variants,)*
+        };
+
         impl PropValue {
             /// Construct a property value from its `snake_case` name.
             ///
             /// Returns `None` if the given name is not valid.
             pub fn from_str(name: &str) -> Option<Self> {
-                match name {
-                    #prop_value_from_str_arms
-                    _ => None,
-                }
+                PROP_VALUES.get(name).copied()
             }
 
             /// Get the `snake_case` name of this property value.
             pub const fn to_str(self) -> &'static str {
                 match self {
-                    #prop_value_to_str_arms
+                    #(Self::#prop_value_variants => #prop_values,)*
                 }
             }
 
@@ -979,34 +810,37 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         }
 
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u8)]
         pub enum BlockEntityKind {
-            #block_entity_kind_variants
+            #(
+                #[doc = #block_entity_docs]
+                #block_entity_variants = #block_entity_ids,
+            )*
         }
 
+        static BLOCK_ENTITIES_BY_ID: [BlockEntityKind; #block_entity_count] =
+            [#(BlockEntityKind::#block_entity_variants,)*];
+
+        static BLOCK_ENTITIES_BY_IDENT: phf::Map<&'static str, BlockEntityKind> = phf::phf_map! {
+            #(#block_entity_idents => BlockEntityKind::#block_entity_variants,)*
+        };
+
         impl BlockEntityKind {
-            pub const fn from_id(num: u32) -> Option<Self> {
-                match num {
-                    #block_entity_kind_from_id_arms
-                    _ => None
-                }
+            pub const fn from_id(id: u32) -> Option<Self> {
+                crate::registry_id::lookup(&BLOCK_ENTITIES_BY_ID, id)
             }
 
             pub const fn id(self) -> u32 {
-                match self {
-                    #block_entity_kind_to_id_arms
-                }
+                self as u32
             }
 
             pub fn from_ident(ident: Ident<&str>) -> Option<Self> {
-                match ident.as_str() {
-                    #block_entity_kind_from_ident_arms
-                    _ => None
-                }
+                BLOCK_ENTITIES_BY_IDENT.get(ident.as_str()).copied()
             }
 
             pub fn ident(self) -> Ident<&'static str> {
                 match self {
-                    #block_entity_kind_to_ident_arms
+                    #(Self::#block_entity_variants => ident!(#block_entity_idents),)*
                 }
             }
         }

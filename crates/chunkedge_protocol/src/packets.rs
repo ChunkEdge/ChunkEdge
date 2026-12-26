@@ -10,8 +10,12 @@ pub mod handshake {
 }
 
 pub mod login {
-    pub mod login_compression_s2c;
-    pub use login_compression_s2c::LoginCompressionS2c;
+    pub mod options_applied_c2s;
+    pub use options_applied_c2s::OptionsAppliedC2s;
+    pub mod apply_options_s2c;
+    pub use apply_options_s2c::{ApplyOptionsS2c, ConnectionOptions};
+    pub mod setup_compression_s2c;
+    pub use setup_compression_s2c::SetupCompressionS2c;
     pub mod cookie_request_s2c;
     pub use cookie_request_s2c::CookieRequestS2c;
     pub mod cookie_response_c2s;
@@ -20,8 +24,8 @@ pub mod login {
     pub use login_disconnect_s2c::LoginDisconnectS2c;
     pub mod hello_c2s;
     pub use hello_c2s::HelloC2s;
-    pub mod hello_s2c;
-    pub use hello_s2c::HelloS2c;
+    pub mod key_s2c;
+    pub use key_s2c::KeyS2c;
     pub mod key_c2s;
     pub use key_c2s::KeyC2s;
     pub mod custom_query_s2c;
@@ -35,6 +39,8 @@ pub mod login {
 }
 
 pub mod configuration {
+    pub mod commands_s2c;
+    pub use commands_s2c::CommandsS2c;
     pub mod post_effects_s2c;
     pub use post_effects_s2c::PostEffectsS2c;
     pub mod cookie_request_s2c;
@@ -100,6 +106,8 @@ pub mod configuration {
 }
 
 pub mod play {
+    pub mod add_entity_motion_s2c;
+    pub use add_entity_motion_s2c::AddEntityMotionS2c;
     pub mod post_effects_s2c;
     pub use post_effects_s2c::PostEffectsS2c;
     pub mod player_loaded_c2s;

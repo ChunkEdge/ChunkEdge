@@ -206,6 +206,18 @@ impl<T: Copy + Eq + Default, const LEN: usize, const HALF_LEN: usize>
                     )?;
                 }
             }
+            Self::Direct(dir) if direct_bits <= max_indirect_bits => {
+                // A small registry still requires a wire palette even when the
+                // in-memory container has outgrown its four-bit indices.
+                let ids: Vec<_> = dir.iter().copied().map(to_bits).collect();
+                let highest = ids.iter().copied().max().unwrap();
+                (direct_bits as u8).encode(&mut writer)?;
+                VarInt(highest as i32 + 1).encode(&mut writer)?;
+                for id in 0..=highest {
+                    VarInt(id as i32).encode(&mut writer)?;
+                }
+                encode_compact_u64s(writer, ids.into_iter(), direct_bits)?;
+            }
             Self::Direct(dir) => {
                 // Bits per entry
                 (direct_bits as u8).encode(&mut writer)?;
@@ -287,6 +299,30 @@ mod tests {
     ) -> bool {
         assert_eq!(s.len(), LEN);
         (0..LEN).all(|i| p.get(i) == s[i])
+    }
+
+    #[test]
+    fn biome_palette_spans_a_full_section() {
+        let mut section = PalettedContainer::<u16, 4096, 2048>::new();
+        section.set(4095, 1);
+        let mut buf = Vec::new();
+        section
+            .encode_mc_format(&mut buf, u64::from, 1, 8, 7)
+            .unwrap();
+        assert_eq!(&buf[..4], &[1, 2, 0, 1]);
+        assert_eq!(buf.len(), 4 + 64 * 8);
+        assert_eq!(&buf[buf.len() - 8..], &(1_u64 << 63).to_be_bytes());
+
+        for id in 2..=16 {
+            section.set(usize::from(id), id);
+        }
+        buf.clear();
+        section
+            .encode_mc_format(&mut buf, u64::from, 1, 8, 7)
+            .unwrap();
+        assert_eq!(&buf[..2], &[7, 17]);
+        assert_eq!(&buf[2..19], &(0..=16).collect::<Vec<_>>());
+        assert_eq!(buf.len(), 19 + 4096_usize.div_ceil(9) * 8);
     }
 
     #[test]

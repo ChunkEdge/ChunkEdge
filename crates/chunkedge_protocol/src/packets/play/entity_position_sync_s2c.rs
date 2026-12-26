@@ -9,5 +9,6 @@ pub struct EntityPositionSyncS2c {
     pub position: PositionPath,
     pub yaw: f32,
     pub pitch: f32,
+    pub head_yaw: f32,
     pub on_ground: bool,
 }

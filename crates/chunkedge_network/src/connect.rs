@@ -12,9 +12,9 @@ use chunkedge_lang::keys;
 use chunkedge_protocol::JsonText;
 use chunkedge_protocol::packets::configuration::select_known_packs_s2c::KnownPack;
 use chunkedge_protocol::packets::configuration::{
-    ClientInformationC2s, CustomPayloadC2s, CustomPayloadS2c, FinishConfigurationC2s,
-    FinishConfigurationS2c, RegistryDataS2c, SelectKnownPacksC2s, SelectKnownPacksS2c,
-    UpdateEnabledFeaturesS2c, UpdateTagsS2c,
+    ClientInformationC2s, CustomPayloadS2c, FinishConfigurationC2s, FinishConfigurationS2c,
+    RegistryDataS2c, SelectKnownPacksC2s, SelectKnownPacksS2c, UpdateEnabledFeaturesS2c,
+    UpdateTagsS2c,
 };
 use chunkedge_protocol::packets::login::{LoginAcknowledgedC2s, LoginFinishedS2c};
 use chunkedge_protocol::packets::status::{
@@ -26,21 +26,17 @@ use chunkedge_server::nbt::serde::ser::CompoundSerializer;
 use chunkedge_server::protocol::packets::handshake::IntentionC2s;
 use chunkedge_server::protocol::packets::handshake::intention_c2s::HandShakeIntent;
 use chunkedge_server::protocol::packets::login::{
-    CustomQueryAnswerC2s, CustomQueryS2c, HelloC2s, HelloS2c, KeyC2s, LoginCompressionS2c,
-    LoginDisconnectS2c,
+    ApplyOptionsS2c, ConnectionOptions, CustomQueryAnswerC2s, CustomQueryS2c, HelloC2s,
+    LoginDisconnectS2c, OptionsAppliedC2s, SetupCompressionS2c,
 };
 use chunkedge_server::protocol::{PacketDecoder, PacketEncoder, VarInt};
 use chunkedge_server::registry::{BiomeRegistry, DimensionTypeRegistry, RegistryCodec};
 use chunkedge_server::text::{Color, IntoText};
 use chunkedge_server::{Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Text, ident};
-use hmac::digest::Update;
 use hmac::{Hmac, KeyInit, Mac};
-use num_bigint::BigInt;
 use reqwest::StatusCode;
-use rsa::Pkcs1v15Encrypt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{error, info, trace, warn};
@@ -53,7 +49,8 @@ use crate::{
     WorldLoginState,
 };
 
-const VELOCITY_MIN_MAX_SUPPORTED_VERSION: u8 = 3;
+/// The modern forwarding protocol version ChunkEdge requests and accepts from Velocity.
+pub const VELOCITY_SUPPORTED_VERSION: u8 = 4;
 
 /// Accepts new connections to the server as they occur.
 pub(super) async fn do_accept_loop(shared: SharedNetworkState, world_state: WorldLoginState) {
@@ -137,7 +134,7 @@ async fn handle_connection(
 pub struct HandshakeData {
     /// The protocol version of the client.
     pub protocol_version: i32,
-    /// The address that the client used to connect.
+    /// The address supplied by the client, including any query properties.
     pub server_address: String,
     /// The port that the client used to connect.
     pub server_port: u16,
@@ -158,13 +155,6 @@ async fn handle_handshake(
         server_address: handshake.server_address.0.to_owned(),
         server_port: handshake.server_port,
     };
-
-    // TODO: this is borked.
-    ensure!(
-        shared.0.connection_mode == ConnectionMode::BungeeCord
-            || handshake.server_address.encode_utf16().count() <= 255,
-        "handshake server address is too long"
-    );
 
     match next_state {
         HandShakeIntent::Status => handle_status(shared, io, remote_addr, handshake)
@@ -219,6 +209,7 @@ async fn handle_status(
             max_players,
             player_sample,
             mut description,
+            contact,
             favicon_png,
             version_name,
             protocol,
@@ -251,6 +242,10 @@ async fn handle_status(
                 },
                 "description": description,
             });
+
+            if let Some(contact) = contact.filter(|s| !s.is_empty()) {
+                json["contact"] = Value::String(contact.to_owned());
+            }
 
             if !favicon_png.is_empty() {
                 let mut buf = "data:image/png;base64,".to_owned();
@@ -321,13 +316,12 @@ async fn handle_login(
         }
     };
 
-    if shared.0.threshold.0 > 0 {
-        io.send_packet(&LoginCompressionS2c {
+    let compress = shared.0.threshold.0 >= 0;
+    if compress {
+        io.send_packet(&SetupCompressionS2c {
             threshold: shared.0.threshold.0.into(),
         })
         .await?;
-
-        io.set_compression(shared.0.threshold);
     }
 
     let cleanup = match shared.0.callbacks.inner.login(shared, &info).await {
@@ -347,14 +341,15 @@ async fn handle_login(
         username: info.username.as_str().into(),
         properties: Default::default(),
         session_id: Uuid::new_v4(),
+        options: ConnectionOptions::new().with_compression(compress),
     })
     .await?;
 
     let LoginAcknowledgedC2s {} = io.recv_packet().await?;
-    if !matches!(shared.connection_mode(), ConnectionMode::Velocity { .. }) {
-        let _: CustomPayloadC2s = io.recv_packet().await?;
+    if compress {
+        io.set_compression(shared.0.threshold);
     }
-    let client_info: ClientInformationC2s = io.recv_packet().await?;
+    let client_info: ClientInformationC2s = io.recv_configuration().await?;
 
     info.view_distance = client_info.view_distance;
     info.locale = client_info.locale.0.to_owned();
@@ -386,7 +381,7 @@ async fn handle_login(
     })
     .await?;
 
-    let _: SelectKnownPacksC2s = io.recv_packet().await?;
+    let _: SelectKnownPacksC2s = io.recv_configuration().await?;
 
     // We have chunkedge support for the `worldgen/biome` and `dimension_type`
     // registries, therefore we use the current state of these registries here
@@ -465,10 +460,7 @@ async fn handle_login(
 
     io.send_packet(&FinishConfigurationS2c {}).await?;
 
-    if matches!(shared.connection_mode(), ConnectionMode::Velocity { .. }) {
-        let _: CustomPayloadC2s = io.recv_packet().await?;
-    }
-    let _: FinishConfigurationC2s = io.recv_packet().await?;
+    let _: FinishConfigurationC2s = io.recv_configuration().await?;
 
     Ok(Some((info, cleanup)))
 }
@@ -480,49 +472,7 @@ async fn login_online(
     remote_addr: SocketAddr,
     username: String,
 ) -> anyhow::Result<NewClientInfo> {
-    let my_verify_token: [u8; 16] = rand::random();
-
-    io.send_packet(&HelloS2c {
-        server_id: "".into(), // Always empty
-        public_key: &shared.0.public_key_der,
-        verify_token: &my_verify_token,
-        should_authenticate: true,
-    })
-    .await?;
-
-    let KeyC2s {
-        shared_secret,
-        verify_token: encrypted_verify_token,
-    } = io.recv_packet().await?;
-
-    let shared_secret = shared
-        .0
-        .rsa_key
-        .decrypt(Pkcs1v15Encrypt, shared_secret)
-        .context("failed to decrypt shared secret")?;
-
-    let verify_token = shared
-        .0
-        .rsa_key
-        .decrypt(Pkcs1v15Encrypt, encrypted_verify_token)
-        .context("failed to decrypt verify token")?;
-
-    ensure!(
-        my_verify_token.as_slice() == verify_token,
-        "verify tokens do not match"
-    );
-
-    let crypt_key: [u8; 16] = shared_secret
-        .as_slice()
-        .try_into()
-        .context("shared secret has the wrong length")?;
-
-    io.enable_encryption(&crypt_key);
-
-    let hash = Sha1::new()
-        .chain(&shared_secret)
-        .chain(&shared.0.public_key_der)
-        .finalize();
+    let session = crate::session::negotiate(io, &username).await?;
 
     let url = shared
         .0
@@ -531,7 +481,7 @@ async fn login_online(
         .session_server(
             shared,
             username.as_str(),
-            &auth_digest(&hash),
+            &session.auth_digest,
             &remote_addr.ip(),
         )
         .await;
@@ -564,6 +514,12 @@ async fn login_online(
     let profile: GameProfile = resp.json().await.context("parsing game profile")?;
 
     ensure!(profile.name == username, "usernames do not match");
+    io.send_packet(&ApplyOptionsS2c {
+        options: ConnectionOptions::new().with_encryption(true),
+    })
+    .await?;
+    let _: OptionsAppliedC2s = io.recv_packet().await?;
+    io.enable_encryption(&session);
 
     Ok(NewClientInfo {
         uuid: profile.id,
@@ -580,10 +536,6 @@ async fn login_online(
         allow_server_listings: false,
         particle_mode: Default::default(),
     })
-}
-
-fn auth_digest(bytes: &[u8]) -> String {
-    BigInt::from_signed_bytes_be(bytes).to_str_radix(16)
 }
 
 fn offline_uuid(username: &str) -> anyhow::Result<Uuid> {
@@ -663,13 +615,13 @@ async fn login_velocity(
     username: String,
     velocity_secret: &str,
 ) -> anyhow::Result<Option<NewClientInfo>> {
-    let message_id: i32 = 0; // TODO: make this random?
+    let message_id: i32 = 0;
 
     // Send Player Info Request into the Plugin Channel
     io.send_packet(&CustomQueryS2c {
         message_id: VarInt(message_id),
         channel: ident!("velocity:player_info").into(),
-        data: RawBytes(&[VELOCITY_MIN_MAX_SUPPORTED_VERSION]).into(),
+        data: RawBytes(&[VELOCITY_SUPPORTED_VERSION]).into(),
     })
     .await?;
 
@@ -710,15 +662,13 @@ fn parse_velocity_player_info(
     Mac::update(&mut mac, data_without_signature);
     mac.verify_slice(signature)?;
 
-    // Check Velocity version
+    // Velocity may select a lower version than the requested maximum.
     let version = VarInt::decode(&mut data_without_signature)
-        .context("failed to decode velocity version")?
+        .context("decoding Velocity forwarding version")?
         .0;
-
     ensure!(
-        version != i32::from(VELOCITY_MIN_MAX_SUPPORTED_VERSION),
-        "Client tried to connect with an unsupported Velocity version: {version}. While we only \
-         support version {VELOCITY_MIN_MAX_SUPPORTED_VERSION}."
+        version == i32::from(VELOCITY_SUPPORTED_VERSION),
+        "unsupported Velocity forwarding version {version}, expected {VELOCITY_SUPPORTED_VERSION}"
     );
 
     // Get client address
@@ -736,6 +686,11 @@ fn parse_velocity_player_info(
     // Read game profile properties
     let properties = Vec::<Property>::decode(&mut data_without_signature)
         .context("decoding velocity game profile properties")?;
+    // The chat session is deferred, Velocity ends after the profile properties.
+    ensure!(
+        data_without_signature.is_empty(),
+        "trailing Velocity forwarding data"
+    );
 
     Ok(NewClientInfo {
         uuid,
@@ -756,23 +711,46 @@ fn parse_velocity_player_info(
 
 #[cfg(test)]
 mod tests {
-    use sha1::Digest;
-
     use super::*;
 
     #[test]
-    fn auth_digest_usernames() {
+    fn velocity_forwarding_v4() {
+        // Velocity 4.4.1 PlayerDataForwarding.createForwardingData for Minecraft 26.4.
+        let payload = data_encoding::HEXLOWER
+            .decode(
+                concat!(
+                    "acfad3dbffebcfd91254f6f33fac37f385ebb4d4f9f1324770c95bd59a0722ca",
+                    "04093139322e302e322e310000000000000000000000000000002a06546573746572",
+                    "010874657874757265730576616c75650103736967"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let info = parse_velocity_player_info(&payload, "Tester".into(), "test").unwrap();
+        assert_eq!(info.ip, std::net::Ipv4Addr::new(192, 0, 2, 1));
+        assert_eq!(info.uuid, Uuid::from_u128(42));
         assert_eq!(
-            auth_digest(&Sha1::digest("Notch")),
-            "4ed1f46bbe04bc756bcb17c0c7ce3e4632f06a48"
+            info.properties.0,
+            [Property {
+                name: "textures".into(),
+                value: "value".into(),
+                signature: Some("sig".into()),
+            }]
         );
-        assert_eq!(
-            auth_digest(&Sha1::digest("jeb_")),
-            "-7c9d5b0044c130109a5d7b5fb5c317c02b4e28c1"
-        );
-        assert_eq!(
-            auth_digest(&Sha1::digest("simon")),
-            "88e16a1019277b15d58faf0541e11910eb756f6"
-        );
+    }
+
+    #[test]
+    fn velocity_rejects_other_forwarding_versions() {
+        for version in [1, 2, 3, 5] {
+            let mut mac = Hmac::<Sha256>::new_from_slice(b"test").unwrap();
+            Mac::update(&mut mac, &[version]);
+            let mut payload = mac.finalize().into_bytes().to_vec();
+            payload.push(version);
+            let err = parse_velocity_player_info(&payload, "Tester".into(), "test").unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("unsupported Velocity forwarding version")
+            );
+        }
     }
 }

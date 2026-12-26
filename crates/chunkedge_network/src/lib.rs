@@ -4,6 +4,7 @@ mod byte_channel;
 mod connect;
 mod legacy_ping;
 mod packet_io;
+mod session;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -31,13 +32,10 @@ use chunkedge_server::{
     CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text,
     entity::EntityManager,
 };
-pub use connect::HandshakeData;
 use connect::do_accept_loop;
+pub use connect::{HandshakeData, VELOCITY_SUPPORTED_VERSION};
 use flume::{Receiver, Sender};
 pub use legacy_ping::{ServerListLegacyPingPayload, ServerListLegacyPingResponse};
-use rsa::RsaPrivateKey;
-use rsa::rand_core::OsRng;
-use rsa::traits::PublicKeyParts;
 use serde::Serialize;
 use tokio::net::UdpSocket;
 use tokio::runtime::{Handle, Runtime};
@@ -86,12 +84,6 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 
     let (new_clients_send, new_clients_recv) = flume::bounded(64);
 
-    let rsa_key = RsaPrivateKey::new(&mut OsRng, 1024)?;
-
-    let public_key_der =
-        rsa_der::public_key_to_der(&rsa_key.n().to_bytes_be(), &rsa_key.e().to_bytes_be())
-            .into_boxed_slice();
-
     #[allow(clippy::if_then_some_else_none)]
     let runtime = if settings.tokio_handle.is_none() {
         Some(Runtime::new()?)
@@ -121,8 +113,6 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
         _tokio_runtime: runtime,
         new_clients_send,
         new_clients_recv,
-        rsa_key,
-        public_key_der,
         http_client: reqwest::Client::new(),
     }));
 
@@ -139,13 +129,16 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
         };
 
         // Start accepting new connections.
-        tokio::spawn(do_accept_loop(shared.clone(), world_login_state));
+        tokio::spawn(do_accept_loop(
+            shared.into_inner().clone(),
+            world_login_state,
+        ));
     };
 
     let start_broadcast_to_lan_loop = move |shared: Res<SharedNetworkState>| {
         let _guard = shared.0.tokio_handle.enter();
 
-        tokio::spawn(do_broadcast_to_lan_loop(shared.clone()));
+        tokio::spawn(do_broadcast_to_lan_loop(shared.into_inner().clone()));
     };
 
     // System for spawning new clients.
@@ -213,11 +206,6 @@ struct SharedNetworkStateInner {
     new_clients_send: Sender<ClientBundleArgs>,
     /// Receiver for new clients past the login stage.
     new_clients_recv: Receiver<ClientBundleArgs>,
-    /// The RSA keypair used for encryption with clients.
-    rsa_key: RsaPrivateKey,
-    /// The public part of `rsa_key` encoded in DER, which is an ASN.1 format.
-    /// This is sent to clients during the authentication process.
-    public_key_der: Box<[u8]>,
     /// For session server requests.
     http_client: reqwest::Client,
 }
@@ -391,6 +379,7 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
             player_sample: vec![],
             description: "A ChunkEdge Server".into_text(),
             favicon_png: &[],
+            contact: None,
             version_name: MINECRAFT_VERSION.to_owned(),
             protocol: PROTOCOL_VERSION,
         }
@@ -410,8 +399,6 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
         remote_addr: SocketAddr,
         payload: ServerListLegacyPingPayload,
     ) -> ServerListLegacyPing {
-        #![allow(unused_variables)]
-
         let handshake_data = match payload {
             ServerListLegacyPingPayload::Pre1_7 {
                 protocol,
@@ -432,11 +419,10 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
             ServerListPing::Respond {
                 online_players,
                 max_players,
-                player_sample,
                 description,
-                favicon_png,
                 version_name,
                 protocol,
+                ..
             } => ServerListLegacyPing::Respond(
                 ServerListLegacyPingResponse::new(protocol, online_players, max_players)
                     .version(version_name)
@@ -618,16 +604,17 @@ pub enum ConnectionMode {
     ///
     /// [BungeeCord]: https://www.spigotmc.org/wiki/bungeecord/
     /// [Waterfall]: https://github.com/PaperMC/Waterfall
-    /// [Velocity]: https://velocitypowered.com/
+    /// [Velocity]: https://papermc.io/software/velocity/
     BungeeCord,
     /// This mode is used when the server is behind a [Velocity] proxy
-    /// configured with the forwarding mode `modern`.
+    /// configured with the forwarding mode `modern`. The proxy must use
+    /// forwarding protocol version [`VELOCITY_SUPPORTED_VERSION`].
     ///
     /// All player data (username, UUID, and properties) is fetched from the
     /// proxy and all connections originating from outside Velocity are
     /// blocked.
     ///
-    /// [Velocity]: https://velocitypowered.com/
+    /// [Velocity]: https://papermc.io/software/velocity/
     Velocity {
         /// The secret key used to prevent connections from outside Velocity.
         /// The proxy and ChunkEdge must be configured to use the same secret
@@ -659,6 +646,8 @@ pub enum ServerListPing<'a> {
         ///
         /// No icon is used if the slice is empty.
         favicon_png: &'a [u8],
+        /// Optional public contact information for the server operator.
+        contact: Option<&'a str>,
         /// The version name of the server. Displayed when client is using a
         /// different protocol.
         ///

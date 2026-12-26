@@ -40,8 +40,8 @@ fn handle_custom_payload(
         if let Some(pkt) = packet.decode::<CustomPayloadC2s>() {
             messages.write(CustomPayloadMessage {
                 client: packet.client,
-                channel: pkt.channel.into(),
-                data: pkt.data.0.0.into(),
+                channel: pkt.0.channel.into(),
+                data: pkt.0.data.0.into(),
             });
         }
     }

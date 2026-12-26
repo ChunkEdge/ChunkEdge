@@ -9,7 +9,7 @@ use crate::{Packet, PacketState};
 /// server from disconnecting.
 pub struct IntentionC2s<'a> {
     pub protocol_version: VarInt,
-    pub server_address: Bounded<&'a str, 255>,
+    pub server_address: Bounded<&'a str, 1024>,
     pub server_port: u16,
     pub intent: HandShakeIntent,
 }

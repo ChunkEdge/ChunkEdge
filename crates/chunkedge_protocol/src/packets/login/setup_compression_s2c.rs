@@ -6,6 +6,6 @@ use crate::{Packet, PacketState};
 #[packet(state = PacketState::Login)]
 // Optionally sent by the server to the client to enable compression for the
 // connection.
-pub struct LoginCompressionS2c {
+pub struct SetupCompressionS2c {
     pub threshold: VarInt,
 }

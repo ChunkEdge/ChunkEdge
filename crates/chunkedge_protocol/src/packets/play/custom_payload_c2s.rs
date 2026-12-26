@@ -1,14 +1,6 @@
-use std::borrow::Cow;
-
-use chunkedge_binary::{Bounded, Decode, Encode, RawBytes};
-use chunkedge_ident::Ident;
-
 use crate::Packet;
-
-pub const MAX_PAYLOAD_SIZE: usize = 32767;
+use crate::custom_payload::ServerboundPayload;
+use chunkedge_binary::{Decode, Encode};
 
 #[derive(Clone, Debug, Encode, Decode, Packet)]
-pub struct CustomPayloadC2s<'a> {
-    pub channel: Ident<Cow<'a, str>>,
-    pub data: Bounded<RawBytes<'a>, MAX_PAYLOAD_SIZE>,
-}
+pub struct CustomPayloadC2s<'a>(pub ServerboundPayload<'a>);

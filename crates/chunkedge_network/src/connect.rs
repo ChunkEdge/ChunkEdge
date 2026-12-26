@@ -51,11 +51,10 @@ use crate::{CleanupOnDrop, ConnectionMode, NewClientInfo, ServerListPing, Shared
 /// The modern forwarding protocol version ChunkEdge requests and accepts from Velocity.
 pub const VELOCITY_SUPPORTED_VERSION: u8 = 4;
 
-/// All connections use the same compression threshold. Encode the registries
-/// and tags once at startup and encrypt them separately for each connection.
+/// All connections use the same compression threshold. Encode the frozen
+/// registries once and encrypt them separately for each connection.
 pub(super) fn encode_registry_packets(
     codec: &RegistryCodec,
-    tags: &TagsRegistry,
     threshold: CompressionThreshold,
 ) -> anyhow::Result<Bytes> {
     let mut encoder = PacketEncoder::new();
@@ -79,6 +78,15 @@ pub(super) fn encode_registry_packets(
             })
             .with_context(|| format!("failed to encode registry {id}"))?;
     }
+    Ok(encoder.take().freeze())
+}
+
+pub(super) fn encode_tags_packet(
+    tags: &TagsRegistry,
+    threshold: CompressionThreshold,
+) -> anyhow::Result<Bytes> {
+    let mut encoder = PacketEncoder::new();
+    encoder.set_compression(threshold);
     encoder.append_packet(&UpdateTagsS2c {
         groups: Cow::Borrowed(&tags.registries),
     })?;
@@ -417,6 +425,8 @@ async fn handle_login(
     let _: SelectKnownPacksC2s = io.recv_configuration().await?;
 
     io.send_encoded_packets(&registry_packets).await?;
+    let tags = shared.0.tags_packet.read().unwrap().clone();
+    io.send_encoded_packets(&tags).await?;
 
     io.send_packet(&FinishConfigurationS2c {}).await?;
 
@@ -684,10 +694,11 @@ mod tests {
         tags.registries = TagsRegistry::default_tags().groups.into_owned();
 
         for threshold in [CompressionThreshold(-1), CompressionThreshold(256)] {
-            let packets = encode_registry_packets(&codec, &tags, threshold)?;
+            let packets = encode_registry_packets(&codec, threshold)?;
             let mut decoder = PacketDecoder::new();
             decoder.set_compression(threshold);
             decoder.queue_slice(&packets);
+            decoder.queue_slice(&encode_tags_packet(&tags, threshold)?);
 
             for (id, entries) in codec.registries() {
                 let frame = decoder.try_next_packet()?.unwrap();

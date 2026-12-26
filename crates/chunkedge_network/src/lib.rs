@@ -8,14 +8,15 @@ mod session;
 
 use std::borrow::Cow;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::Context;
 pub use async_trait::async_trait;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bytes::Bytes;
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::client_information_c2s::{
     ChatMode, DisplayedSkinParts, MainArm,
@@ -74,6 +75,7 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     };
 
     let shared = SharedNetworkState(Arc::new(SharedNetworkStateInner {
+        tags_packet: RwLock::default(),
         callbacks: settings.callbacks.clone(),
         address: settings.address,
         incoming_byte_limit: settings.incoming_byte_limit,
@@ -96,10 +98,8 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     app.insert_resource(shared.clone());
 
     // System for starting the accept loop.
-    let start_accept_loop = move |shared: Res<SharedNetworkState>,
-                                  codec: Res<RegistryCodec>,
-                                  tags: Res<TagsRegistry>| {
-        let packets = connect::encode_registry_packets(&codec, &tags, shared.0.threshold)
+    let start_accept_loop = move |shared: Res<SharedNetworkState>, codec: Res<RegistryCodec>| {
+        let packets = connect::encode_registry_packets(&codec, shared.0.threshold)
             .expect("failed to encode registry data for joining clients");
         let _guard = shared.0.tokio_handle.enter();
         tokio::spawn(do_accept_loop(shared.into_inner().clone(), packets));
@@ -127,7 +127,13 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 
     // Start accepting connections in `PostStartup` to allow user startup code to
     // run first.
-    app.add_systems(PostStartup, start_accept_loop.after(RegistrySet));
+    app.add_systems(
+        PostStartup,
+        (cache_configuration_tags, start_accept_loop)
+            .chain()
+            .after(RegistrySet),
+    );
+    app.add_systems(PostUpdate, cache_configuration_tags.after(RegistrySet));
 
     // Start the loop that will broadcast messages for the LAN discovery list.
     app.add_systems(PostStartup, start_broadcast_to_lan_loop);
@@ -136,6 +142,14 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     app.add_systems(PreUpdate, spawn_new_clients.in_set(SpawnClientsSet));
 
     Ok(())
+}
+
+fn cache_configuration_tags(shared: Res<SharedNetworkState>, tags: Res<TagsRegistry>) {
+    if tags.is_changed() {
+        let packet = connect::encode_tags_packet(&tags, shared.0.threshold)
+            .expect("failed to encode tags for joining clients");
+        *shared.0.tags_packet.write().unwrap() = packet;
+    }
 }
 
 #[derive(Resource, Clone)]
@@ -155,6 +169,8 @@ impl SharedNetworkState {
     }
 }
 struct SharedNetworkStateInner {
+    // Login tasks read the latest tags just before finishing configuration.
+    tags_packet: RwLock<Bytes>,
     callbacks: ErasedNetworkCallbacks,
     address: SocketAddr,
     incoming_byte_limit: usize,

@@ -1,3 +1,6 @@
+use chunkedge_ident::ident;
+use chunkedge_registry::TagsRegistry;
+use chunkedge_server::entity::EntityManager;
 use chunkedge_server::protocol::movement_flags::MovementFlags;
 
 use crate::abilities::PlayerAbilitiesFlags;
@@ -9,7 +12,7 @@ use crate::layer::chunk::UnloadedChunk;
 use crate::math::DVec3;
 use crate::protocol::packets::play::{
     AcceptTeleportationC2s, LoginS2c, MoveEntityPosS2c, MovePlayerPosRotC2s, PlayerCombatKillS2c,
-    PlayerPositionS2c, SetEntityDataS2c,
+    PlayerPositionS2c, SetEntityDataS2c, UpdateTagsS2c,
 };
 use crate::protocol::{Packet, VarInt};
 use crate::testing::{ScenarioSingleClient, create_mock_client};
@@ -34,9 +37,7 @@ fn client_teleport_and_move() {
 
     let (mut bundle, mut helper_2) = create_mock_client(
         "other",
-        &mut app
-            .world_mut()
-            .resource_mut::<chunkedge_server::entity::EntityManager>(),
+        &mut app.world_mut().resource_mut::<EntityManager>(),
     );
 
     bundle.layer.0 = layer_ent;
@@ -187,9 +188,7 @@ fn client_skin_layers_are_sent_to_other_clients() {
 
     let (mut bundle, _helper_2) = create_mock_client(
         "other",
-        &mut app
-            .world_mut()
-            .resource_mut::<chunkedge_server::entity::EntityManager>(),
+        &mut app.world_mut().resource_mut::<EntityManager>(),
     );
     bundle.layer.0 = layer_ent;
     bundle.visible_chunk_layer.0 = layer_ent;
@@ -211,4 +210,74 @@ fn client_skin_layers_are_sent_to_other_clients() {
         .any(|pkt| pkt.tracked_values.0.windows(3).any(|w| w == [16, 0, 0x7f]));
 
     assert!(sent_all_layers, "model-part mask missing from tracked data");
+}
+
+#[test]
+fn runtime_tag_updates_reach_existing_and_joining_clients_once() {
+    let ScenarioSingleClient {
+        mut app,
+        mut helper,
+        layer,
+        ..
+    } = ScenarioSingleClient::new();
+    app.update();
+    helper.collect_received().assert_count::<UpdateTagsS2c>(1);
+
+    let (mut client, mut joining) = create_mock_client(
+        "joining",
+        &mut app.world_mut().resource_mut::<EntityManager>(),
+    );
+    client.layer.0 = layer;
+    client.visible_chunk_layer.0 = layer;
+    client.visible_entity_layers.0.insert(layer);
+    app.world_mut().spawn(client);
+
+    let block = ident!("block");
+    let tag = ident!("test:blocks");
+    let mut tags = app.world_mut().resource_mut::<TagsRegistry>();
+    tags.registries
+        .get_mut(block.as_str())
+        .unwrap()
+        .insert(tag.into(), vec![VarInt(1), VarInt(2)]);
+    app.update();
+
+    let joined = joining.collect_received();
+    joined.assert_count::<LoginS2c>(1);
+    joined.assert_order::<(LoginS2c, UpdateTagsS2c)>();
+    for packets in [helper.collect_received(), joined] {
+        packets.assert_count::<UpdateTagsS2c>(1);
+        let update = packets.first::<UpdateTagsS2c>();
+        assert_eq!(
+            update.groups[block.as_str()][tag.as_str()],
+            [VarInt(1), VarInt(2)]
+        );
+    }
+
+    app.update();
+    for client in [&mut helper, &mut joining] {
+        client.collect_received().assert_count::<UpdateTagsS2c>(0);
+    }
+
+    app.world_mut()
+        .resource_mut::<TagsRegistry>()
+        .registries
+        .get_mut(block.as_str())
+        .unwrap()
+        .remove(tag.as_str());
+    app.update();
+    for client in [&mut helper, &mut joining] {
+        let packets = client.collect_received();
+        packets.assert_count::<UpdateTagsS2c>(1);
+        let update = packets.first::<UpdateTagsS2c>();
+        assert!(!update.groups[block.as_str()].contains_key(tag.as_str()));
+    }
+
+    app.world_mut()
+        .resource_mut::<TagsRegistry>()
+        .registries
+        .remove(block.as_str());
+    app.update();
+    let packets = helper.collect_received();
+    let update = packets.first::<UpdateTagsS2c>();
+    assert!(update.groups[block.as_str()].is_empty());
 }

@@ -41,7 +41,7 @@ use chunkedge_protocol::profile::Property;
 use chunkedge_protocol::sound::{Sound, SoundCategory, SoundDirect, SoundId};
 use chunkedge_protocol::text::{IntoText, Text};
 use chunkedge_protocol::{BlockPos, ChunkPos, GameMode, IntoTextComponent, Packet, VarInt};
-use chunkedge_registry::RegistrySet;
+use chunkedge_registry::{RegistrySet, TagsRegistry};
 use chunkedge_server_common::{Despawned, UniqueId};
 use derive_more::{Deref, DerefMut, From, Into};
 use tracing::warn;
@@ -76,6 +76,7 @@ impl Plugin for ClientPlugin {
             (
                 (
                     crate::spawn::initial_join.after(RegistrySet),
+                    update_tags.after(RegistrySet),
                     update_chunk_load_dist,
                     handle_layer_messages.after(update_chunk_load_dist),
                     update_view_and_layers
@@ -1297,6 +1298,17 @@ fn update_old_view_dist(
 ) {
     for (mut old_dist, dist) in &mut clients {
         old_dist.0 = dist.0;
+    }
+}
+
+fn update_tags(tags: Res<TagsRegistry>, mut clients: Query<&mut Client>) {
+    if tags.is_changed() {
+        for mut client in &mut clients {
+            // New clients already receive the latest tags in initial_join.
+            if !client.is_added() {
+                client.write_packet_bytes(tags.sync_tags_packet());
+            }
+        }
     }
 }
 

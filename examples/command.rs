@@ -73,7 +73,7 @@ enum TestCommand {
     // this is technically unreachable)
     #[paths = "a {a} {b} b {c?}"]
     B {
-        a: Vec3Parser,
+        a: Vec3Parser<false>,
         b: GreedyString,
         c: Option<String>,
     },
@@ -88,7 +88,7 @@ enum TestCommand {
     E {
         a: Option<i32>,
         b: Option<QuotableString>,
-        c: Option<Vec2Parser>,
+        c: Option<Vec2Parser<false>>,
         d: Option<Vec3Parser>,
         e: Option<GreedyString>,
     },

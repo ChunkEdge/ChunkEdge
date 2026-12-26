@@ -256,7 +256,7 @@ fn process_paths_enum(
                     };
 
                     final_executable.push(quote! {
-                        #ident: #field_type::parse_arg(s).unwrap()
+                        #ident: <#field_type>::parse_arg(s).unwrap()
                     });
 
                     if i == path.len() - 1 {
@@ -369,7 +369,7 @@ fn process_paths_enum(
                     };
 
                     final_executable.push(quote! {
-                        #ident: Some(#option_inner::parse_arg(s).unwrap())
+                        #ident: Some(<#option_inner>::parse_arg(s).unwrap())
                     });
 
                     if i == path.len() - 1 {
@@ -455,7 +455,7 @@ fn process_paths_struct(
                     };
 
                     final_executable.push(quote! {
-                        #ident: #field_type::parse_arg(s).unwrap()
+                        #ident: <#field_type>::parse_arg(s).unwrap()
                     });
 
                     if i == path.len() - 1 {
@@ -577,7 +577,7 @@ fn process_paths_struct(
                     };
 
                     final_executable.push(quote! {
-                        #ident: Some(#option_inner::parse_arg(s).unwrap())
+                        #ident: Some(<#option_inner>::parse_arg(s).unwrap())
                     });
 
                     if i == path.len() - 1 {

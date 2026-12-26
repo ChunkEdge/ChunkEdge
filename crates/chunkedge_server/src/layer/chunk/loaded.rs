@@ -35,7 +35,7 @@ pub struct LoadedChunk {
     viewers: Arc<()>,
     /// Block and biome data for the chunk.
     sections: Box<[Section]>,
-    /// Bits per biome ID when this section uses direct biome ID mapping.
+    /// Bits per biome ID when a section uses direct biome ID mapping.
     biome_bits: usize,
     /// Sky light data for the chunk. Light sections have one extra section at
     /// the top and bottom to account for skylight changes above and below the

@@ -399,8 +399,6 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
         remote_addr: SocketAddr,
         payload: ServerListLegacyPingPayload,
     ) -> ServerListLegacyPing {
-        #![allow(unused_variables)]
-
         let handshake_data = match payload {
             ServerListLegacyPingPayload::Pre1_7 {
                 protocol,

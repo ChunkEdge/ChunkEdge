@@ -286,9 +286,9 @@ fn handle_teleport_command(
             TeleportDestination::Location(location) => {
                 for target in targets {
                     let mut pos = positions.get_mut(target).unwrap();
-                    pos.0.x = f64::from(location.x.get(pos.0.x as f32));
-                    pos.0.y = f64::from(location.y.get(pos.0.y as f32));
-                    pos.0.z = f64::from(location.z.get(pos.0.z as f32));
+                    pos.0.x = location.x.get(pos.0.x);
+                    pos.0.y = location.y.get(pos.0.y);
+                    pos.0.z = location.z.get(pos.0.z);
                 }
             }
             TeleportDestination::Target(target) => {

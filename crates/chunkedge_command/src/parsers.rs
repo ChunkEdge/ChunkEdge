@@ -192,11 +192,11 @@ pub enum AbsoluteOrRelative<T> {
 fn parse_horizontal_coordinate(
     input: &mut ParseInput,
     center_correct: bool,
-) -> Result<AbsoluteOrRelative<f32>, CommandArgParseError> {
+) -> Result<AbsoluteOrRelative<f64>, CommandArgParseError> {
     input.skip_whitespace();
     // Only the original spelling distinguishes a block coordinate (10) from 10.0.
     let token = input.peek_word();
-    let mut coordinate = AbsoluteOrRelative::<f32>::parse_arg(input)?;
+    let mut coordinate = AbsoluteOrRelative::<f64>::parse_arg(input)?;
     if center_correct
         && let AbsoluteOrRelative::Absolute(value) = &mut coordinate
         && token

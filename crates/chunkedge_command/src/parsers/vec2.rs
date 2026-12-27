@@ -5,8 +5,8 @@ use crate::parsers::{AbsoluteOrRelative, CommandArg, CommandArgParseError, Parse
 /// Use `Vec2<false>` to disable block centering.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec2<const CENTER_CORRECT: bool = true> {
-    pub x: AbsoluteOrRelative<f32>,
-    pub y: AbsoluteOrRelative<f32>,
+    pub x: AbsoluteOrRelative<f64>,
+    pub y: AbsoluteOrRelative<f64>,
 }
 
 impl<const CENTER_CORRECT: bool> CommandArg for Vec2<CENTER_CORRECT> {
@@ -50,6 +50,13 @@ mod tests {
                 center_correct: false
             }
         );
+    }
+
+    #[test]
+    fn preserves_fractional_coordinates_near_the_world_border() {
+        let pos = <Vec2>::arg_from_str("29999999 ~0.25").unwrap();
+        assert_eq!(pos.x, Absolute(29_999_999.5));
+        assert_eq!(pos.y.get(-29_999_999.0), -29_999_998.75);
     }
 
     #[test]

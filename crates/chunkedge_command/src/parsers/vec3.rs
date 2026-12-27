@@ -5,15 +5,15 @@ use crate::parsers::{AbsoluteOrRelative, CommandArg, CommandArgParseError, Parse
 /// Use `Vec3<false>` to disable block centering.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Vec3<const CENTER_CORRECT: bool = true> {
-    pub x: AbsoluteOrRelative<f32>,
-    pub y: AbsoluteOrRelative<f32>,
-    pub z: AbsoluteOrRelative<f32>,
+    pub x: AbsoluteOrRelative<f64>,
+    pub y: AbsoluteOrRelative<f64>,
+    pub z: AbsoluteOrRelative<f64>,
 }
 
 impl<const CENTER_CORRECT: bool> CommandArg for Vec3<CENTER_CORRECT> {
     fn parse_arg(input: &mut ParseInput) -> Result<Self, CommandArgParseError> {
         let x = parse_horizontal_coordinate(input, CENTER_CORRECT)?;
-        let y = AbsoluteOrRelative::<f32>::parse_arg(input)?;
+        let y = AbsoluteOrRelative::<f64>::parse_arg(input)?;
         let z = parse_horizontal_coordinate(input, CENTER_CORRECT)?;
 
         Ok(Vec3 { x, y, z })
@@ -61,6 +61,13 @@ mod tests {
                 center_correct: false
             }
         );
+    }
+
+    #[test]
+    fn centers_large_coordinates_without_rounding_to_adjacent_blocks() {
+        let pos = <Vec3>::arg_from_str("8388609 64 -8388609").unwrap();
+        assert_eq!(pos.x, Absolute(8_388_609.5));
+        assert_eq!(pos.z, Absolute(-8_388_608.5));
     }
 
     #[test]

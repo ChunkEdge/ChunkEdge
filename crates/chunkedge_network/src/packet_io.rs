@@ -1,14 +1,12 @@
 use std::io::ErrorKind;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use std::{io, mem};
 
 use anyhow::{bail, ensure};
 use bytes::BytesMut;
 use chunkedge_binary::{Decode, Encode};
-use chunkedge_protocol::encode::PacketTooLarge;
-use chunkedge_protocol::packets::{configuration, login};
-use chunkedge_protocol::{CompressionThreshold, IntoTextComponent, JsonText, Packet, PacketState};
+use chunkedge_protocol::{CompressionThreshold, Packet};
 use chunkedge_server::client::{ClientBundleArgs, ClientConnection, ReceivedPacket};
 use chunkedge_server::protocol::decode::PacketFrame;
 use chunkedge_server::protocol::{PacketDecoder, PacketEncoder};
@@ -19,7 +17,7 @@ use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
 use crate::byte_channel::{ByteSender, TrySendError, byte_channel};
-use crate::{CleanupOnDrop, ConfigurationPackets, NewClientInfo};
+use crate::{CleanupOnDrop, NewClientInfo};
 
 pub(crate) struct PacketIo {
     stream: TcpStream,
@@ -47,43 +45,13 @@ impl PacketIo {
     where
         P: Packet + Encode,
     {
-        if let Err(err) = self.enc.append_packet(pkt) {
-            if err.is::<PacketTooLarge>() {
-                self.disconnect_oversized(P::STATE).await?;
-            }
-            return Err(err);
-        }
+        self.enc.append_packet(pkt)?;
         self.flush().await
     }
 
     /// The packets must already be framed and compressed for this connection.
-    pub(crate) async fn send_configuration_packets(
-        &mut self,
-        packets: ConfigurationPackets,
-    ) -> anyhow::Result<()> {
-        match packets {
-            Ok(bytes) => self.enc.append_bytes(&bytes),
-            Err(err) => {
-                self.disconnect_oversized(PacketState::Configuration)
-                    .await?;
-                return Err(err.into());
-            }
-        }
-        self.flush().await
-    }
-
-    async fn disconnect_oversized(&mut self, state: PacketState) -> anyhow::Result<()> {
-        match state {
-            PacketState::Login => self.enc.append_packet(&login::LoginDisconnectS2c {
-                reason: std::borrow::Cow::Owned(JsonText(PacketTooLarge::REASON.into())),
-            })?,
-            PacketState::Configuration => {
-                self.enc.append_packet(&configuration::DisconnectS2c {
-                    reason: PacketTooLarge::REASON.into_cow_text_component(),
-                })?
-            }
-            _ => return Ok(()),
-        }
+    pub(crate) async fn send_encoded_packets(&mut self, packets: &[u8]) -> anyhow::Result<()> {
+        self.enc.append_bytes(packets);
         self.flush().await
     }
 
@@ -246,7 +214,6 @@ impl PacketIo {
 
                 if let Err(e) = writer.write_all(&bytes).await {
                     debug!("error writing data to stream: {e}");
-                    break;
                 }
             }
         });
@@ -276,8 +243,7 @@ impl PacketIo {
                 recv: incoming_receiver,
                 recv_sem: recv_sem_clone,
                 reader_task,
-                writer_task: Some(writer_task),
-                runtime: tokio::runtime::Handle::current(),
+                writer_task,
                 _cleanup: cleanup,
             }),
             enc: self.enc,
@@ -293,31 +259,12 @@ struct RealClientConnection {
     recv_sem: Arc<Semaphore>,
     _cleanup: CleanupOnDrop,
     reader_task: JoinHandle<()>,
-    writer_task: Option<JoinHandle<()>>,
-    runtime: tokio::runtime::Handle,
+    writer_task: JoinHandle<()>,
 }
 
 impl ClientConnection for RealClientConnection {
     fn try_send(&mut self, bytes: BytesMut) -> anyhow::Result<()> {
         self.send.try_send(bytes)
-    }
-
-    fn send_final(&mut self, bytes: BytesMut) -> anyhow::Result<()> {
-        self.send.try_send(bytes)?;
-        self.send.sender.finish(self.send.pending.split());
-        // Removing the client must not abort a queued disconnect. Bound the
-        // drain time in case the peer has stopped reading.
-        if let Some(mut writer) = self.writer_task.take() {
-            self.runtime.spawn(async move {
-                if tokio::time::timeout(Duration::from_secs(5), &mut writer)
-                    .await
-                    .is_err()
-                {
-                    writer.abort();
-                }
-            });
-        }
-        Ok(())
     }
 
     fn try_recv(&mut self) -> anyhow::Result<Option<ReceivedPacket>> {
@@ -370,9 +317,7 @@ impl OutgoingPackets {
 
 impl Drop for RealClientConnection {
     fn drop(&mut self) {
-        if let Some(writer) = &self.writer_task {
-            writer.abort();
-        }
+        self.writer_task.abort();
         self.reader_task.abort();
     }
 }

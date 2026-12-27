@@ -23,7 +23,7 @@ use chunkedge_entity::{
 };
 use chunkedge_entity::{HumanoidArm, query::EntityInitQuery};
 use chunkedge_math::{DVec3, Vec3};
-use chunkedge_protocol::encode::{PacketEncoder, PacketTooLarge, WritePacket};
+use chunkedge_protocol::encode::{PacketEncoder, WritePacket};
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::chunks_biomes_s2c::ChunkBiome;
 use chunkedge_protocol::packets::play::client_information_c2s::{
@@ -165,7 +165,6 @@ impl ClientBundle {
             client: Client {
                 conn: args.conn,
                 enc: args.enc,
-                oversized_packet: None,
                 entity_id,
                 online_mode: args.online_mode,
                 viewed_chunks: HashMap::new(),
@@ -260,8 +259,7 @@ pub struct Client {
     conn: Box<dyn ClientConnection>,
     viewed_chunks: HashMap<(Entity, ChunkPos), Arc<()>>,
     pub(crate) online_mode: bool,
-    enc: PacketEncoder,
-    oversized_packet: Option<PacketTooLarge>,
+    pub(crate) enc: PacketEncoder,
     /// Copy of the client's [`EntityId`] component, allocated at construction, so
     /// methods on `Client` can address packets to the client's own entity.
     pub(crate) entity_id: EntityId,
@@ -276,11 +274,6 @@ pub trait ClientConnection: Send + Sync + 'static {
     ///
     /// Called every tick, including with an empty buffer, to retry pending data.
     fn try_send(&mut self, bytes: BytesMut) -> anyhow::Result<()>;
-    /// Sends the last bytes before the connection is dropped. Queued bytes must
-    /// reach the socket before these bytes, including when the writer is busy.
-    fn send_final(&mut self, bytes: BytesMut) -> anyhow::Result<()> {
-        self.try_send(bytes)
-    }
     /// Receives the next pending serverbound packet. This must return
     /// immediately without blocking.
     fn try_recv(&mut self) -> anyhow::Result<Option<ReceivedPacket>>;
@@ -313,54 +306,19 @@ impl Drop for Client {
 /// Writes packets into this client's packet buffer. The buffer is flushed at
 /// the end of the tick.
 impl WritePacket for Client {
-    fn write_packet<P: Packet + Encode>(&mut self, packet: &P) {
-        // The flush system reports size errors together with the affected client.
-        if self.oversized_packet.is_none()
-            && let Err(err) = self.write_packet_fallible(packet)
-            && !err.is::<PacketTooLarge>()
-        {
-            warn!("Failed to write packet '{}': {err:#}", P::NAME);
-        }
-    }
-
     fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
     where
         P: Packet + Encode,
     {
-        if let Some(err) = self.oversized_packet {
-            return Err(err.into());
-        }
-        let result = self.enc.append_packet(packet);
-        self.check_packet_size(result)
+        self.enc.write_packet_fallible(packet)
     }
 
     fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        if self.oversized_packet.is_none() {
-            self.enc.write_packet_bytes(bytes);
-        }
+        self.enc.write_packet_bytes(bytes)
     }
 }
 
 impl Client {
-    pub(crate) fn prepend_packet<P: Packet + Encode>(&mut self, packet: &P) -> anyhow::Result<()> {
-        if let Some(err) = self.oversized_packet {
-            return Err(err.into());
-        }
-        let result = self.enc.prepend_packet(packet);
-        self.check_packet_size(result)
-    }
-
-    fn check_packet_size(&mut self, result: anyhow::Result<()>) -> anyhow::Result<()> {
-        if let Err(err) = &result
-            && let Some(size) = err.downcast_ref::<PacketTooLarge>()
-        {
-            self.oversized_packet = Some(*size);
-            self.enc
-                .append_packet(&PacketTooLarge::disconnect_packet())?;
-        }
-        result
-    }
-
     pub fn connection(&self) -> &dyn ClientConnection {
         self.conn.as_ref()
     }
@@ -376,16 +334,8 @@ impl Client {
     /// call this method yourself.
     ///
     /// Temporary backpressure may leave bytes pending for a later tick. Returns
-    /// an error if the connection failed, its pending-output limit was exceeded,
-    /// or the client was disconnected for an oversized packet.
+    /// an error if the connection failed or its pending-output limit was exceeded.
     pub fn flush_packets(&mut self) -> anyhow::Result<()> {
-        if let Some(size) = self.oversized_packet {
-            let bytes = self.enc.take();
-            if !bytes.is_empty() {
-                self.conn.send_final(bytes)?;
-            }
-            return Err(size.into());
-        }
         self.conn.try_send(self.enc.take())
     }
 
@@ -1362,14 +1312,10 @@ fn update_tags(tags: Res<TagsRegistry>, mut clients: Query<&mut Client>) {
     }
 }
 
-fn flush_packets(
-    mut clients: Query<(Entity, Option<&Username>, &mut Client)>,
-    mut commands: Commands,
-) {
-    for (entity, username, mut client) in &mut clients {
+fn flush_packets(mut clients: Query<(Entity, &mut Client)>, mut commands: Commands) {
+    for (entity, mut client) in &mut clients {
         if let Err(e) = client.bypass_change_detection().flush_packets() {
-            let name = username.map_or("<unknown>", |name| name.0.as_str());
-            warn!("Disconnecting {name} ({entity:?}) after an outgoing packet error: {e:#}");
+            warn!("Failed to flush packet queue for client {entity:?}: {e:#}.");
             commands.entity(entity).remove::<Client>();
         }
     }

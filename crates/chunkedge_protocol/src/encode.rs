@@ -7,46 +7,7 @@ use bytes::{BufMut, BytesMut};
 use chunkedge_binary::{Encode, VarInt};
 use tracing::warn;
 
-use crate::packets::play::DisconnectS2c;
-use crate::{
-    CompressionThreshold, IntoTextComponent, MAX_PACKET_SIZE, Packet, PacketSide, PacketState,
-};
-
-/// A packet exceeded the size limit for a single frame.
-#[derive(Copy, Clone, Debug, thiserror::Error)]
-#[error("{packet} is {size} bytes, exceeding the maximum packet size of {limit} bytes")]
-pub struct PacketTooLarge {
-    pub packet: &'static str,
-    pub size: usize,
-    pub limit: usize,
-}
-
-impl PacketTooLarge {
-    pub const REASON: &'static str = "The server tried to send a packet over the maximum size.";
-
-    pub fn disconnect_packet() -> DisconnectS2c<'static> {
-        DisconnectS2c {
-            reason: Self::REASON.into_cow_text_component(),
-        }
-    }
-}
-
-fn check_size<P: Packet>(size: usize, limit: usize) -> anyhow::Result<()> {
-    ensure!(
-        size <= limit,
-        PacketTooLarge {
-            packet: P::NAME,
-            size,
-            limit
-        }
-    );
-    Ok(())
-}
-
-// Vanilla allows up to 8 MiB before compression. The framed packet must still
-// fit in a three-byte VarInt after compression.
-#[cfg(feature = "compression")]
-const MAX_UNCOMPRESSED_SIZE: usize = 8 * 1024 * 1024;
+use crate::{CompressionThreshold, MAX_PACKET_SIZE, Packet};
 
 /// The AES block cipher with a 128 bit key, using the CFB-8 mode of
 /// operation.
@@ -95,18 +56,8 @@ impl PacketEncoder {
         Ok(())
     }
 
-    /// Appends a complete frame. On failure the previous contents are preserved.
-    pub fn append_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
-        let start = self.buf.len();
-        let result = self.encode_packet(pkt);
-        if result.is_err() {
-            self.buf.truncate(start);
-        }
-        result
-    }
-
     #[allow(clippy::needless_borrows_for_generic_args)]
-    fn encode_packet<P>(&mut self, pkt: &P) -> anyhow::Result<()>
+    pub fn append_packet<P>(&mut self, pkt: &P) -> anyhow::Result<()>
     where
         P: Packet + Encode,
     {
@@ -124,7 +75,6 @@ impl PacketEncoder {
             use flate2::bufread::ZlibEncoder;
 
             if data_len >= self.threshold.0 as usize {
-                check_size::<P>(data_len, MAX_UNCOMPRESSED_SIZE)?;
                 let mut z = ZlibEncoder::new(&self.buf[start_len..], Compression::new(4));
 
                 self.compress_buf.clear();
@@ -133,7 +83,10 @@ impl PacketEncoder {
 
                 let packet_len = data_len_size + z.read_to_end(&mut self.compress_buf)?;
 
-                check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+                ensure!(
+                    packet_len <= MAX_PACKET_SIZE as usize,
+                    "packet exceeds maximum length"
+                );
 
                 drop(z);
 
@@ -148,7 +101,10 @@ impl PacketEncoder {
                 let data_len_size = 1;
                 let packet_len = data_len_size + data_len;
 
-                check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+                ensure!(
+                    packet_len <= MAX_PACKET_SIZE as usize,
+                    "packet exceeds maximum length"
+                );
 
                 let packet_len_size = VarInt(packet_len as i32).written_size();
 
@@ -170,7 +126,10 @@ impl PacketEncoder {
 
         let packet_len = data_len;
 
-        check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+        ensure!(
+            packet_len <= MAX_PACKET_SIZE as usize,
+            "packet exceeds maximum length"
+        );
 
         let packet_len_size = VarInt(packet_len as i32).written_size();
 
@@ -221,25 +180,14 @@ impl PacketEncoder {
 
 /// Types that can have packets written to them.
 pub trait WritePacket {
-    /// Logs encoding errors. If a clientbound play packet is too large, sends
-    /// a disconnect to the same recipients in its place.
+    /// Writes a packet to this object. Encoding errors are typically logged and
+    /// discarded.
     fn write_packet<P>(&mut self, packet: &P)
     where
         P: Packet + Encode,
     {
         if let Err(e) = self.write_packet_fallible(packet) {
-            if P::STATE == PacketState::Play
-                && P::SIDE == PacketSide::Clientbound
-                && e.is::<PacketTooLarge>()
-            {
-                // Shared writers must target the same viewers as the failed packet.
-                warn!("Disconnecting recipients of oversized packet: {e:#}");
-                if let Err(err) = self.write_packet_fallible(&PacketTooLarge::disconnect_packet()) {
-                    warn!("Failed to write disconnect packet: {err:#}");
-                }
-            } else {
-                warn!("failed to write packet '{}': {e:#}", P::NAME);
-            }
+            warn!("failed to write packet '{}': {e:#}", P::NAME);
         }
     }
 
@@ -255,10 +203,6 @@ pub trait WritePacket {
 }
 
 impl<W: WritePacket> WritePacket for &mut W {
-    fn write_packet<P: Packet + Encode>(&mut self, packet: &P) {
-        (**self).write_packet(packet);
-    }
-
     fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
     where
         P: Packet + Encode,
@@ -272,10 +216,6 @@ impl<W: WritePacket> WritePacket for &mut W {
 }
 
 impl<T: WritePacket> WritePacket for bevy_ecs::world::Mut<'_, T> {
-    fn write_packet<P: Packet + Encode>(&mut self, packet: &P) {
-        self.as_mut().write_packet(packet);
-    }
-
     fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
     where
         P: Packet + Encode,
@@ -365,7 +305,10 @@ where
 
     let packet_len = buf.len() - start_len;
 
-    check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+    ensure!(
+        packet_len <= MAX_PACKET_SIZE as usize,
+        "packet exceeds maximum length"
+    );
 
     let packet_len_size = VarInt(packet_len as i32).written_size();
 
@@ -399,14 +342,16 @@ where
     let data_len = buf.len() - start_len;
 
     if data_len >= threshold as usize {
-        check_size::<P>(data_len, MAX_UNCOMPRESSED_SIZE)?;
         let mut z = ZlibEncoder::new(&buf[start_len..], Compression::new(4));
 
         let mut scratch = vec![];
 
         let packet_len = VarInt(data_len as i32).written_size() + z.read_to_end(&mut scratch)?;
 
-        check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+        ensure!(
+            packet_len <= MAX_PACKET_SIZE as usize,
+            "packet exceeds maximum length"
+        );
 
         drop(z);
 
@@ -419,7 +364,10 @@ where
         let data_len_size = 1;
         let packet_len = data_len_size + data_len;
 
-        check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+        ensure!(
+            packet_len <= MAX_PACKET_SIZE as usize,
+            "packet exceeds maximum length"
+        );
 
         let packet_len_size = VarInt(packet_len as i32).written_size();
 
@@ -436,75 +384,4 @@ where
     }
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::packets::login::HelloC2s;
-    use crate::packets::play::{KeepAliveS2c, SetEntityDataS2c};
-    use chunkedge_binary::{Bounded, RawBytes};
-
-    fn assert_oversized_rollback(data: &[u8], threshold: CompressionThreshold, limit: usize) {
-        let packet = SetEntityDataS2c {
-            entity_id: VarInt(1),
-            tracked_values: RawBytes(data),
-        };
-        let valid = KeepAliveS2c { id: 123 };
-        let mut enc = PacketEncoder::new();
-        #[cfg(feature = "compression")]
-        enc.set_compression(threshold);
-        enc.append_packet(&valid).unwrap();
-        let original = enc.buf.clone();
-        let mut buf = original.to_vec();
-        let mut writer = PacketWriter::new(&mut buf, threshold);
-        for err in [
-            enc.append_packet(&packet).unwrap_err(),
-            enc.prepend_packet(&packet).unwrap_err(),
-            writer.write_packet_fallible(&packet).unwrap_err(),
-        ] {
-            let size = err.downcast::<PacketTooLarge>().unwrap();
-            assert_eq!(size.packet, SetEntityDataS2c::NAME);
-            assert_eq!(size.limit, limit);
-            assert!(size.size > limit);
-        }
-        assert_eq!(enc.take(), original);
-        assert_eq!(buf, original);
-    }
-
-    #[test]
-    fn oversized_packet_preserves_previous_frames() {
-        let limit = MAX_PACKET_SIZE as usize;
-        assert_oversized_rollback(&vec![0; limit], CompressionThreshold(-1), limit);
-    }
-
-    #[cfg(feature = "compression")]
-    #[test]
-    fn oversized_compressed_packet_preserves_previous_frames() {
-        use rand::{Rng, SeedableRng, rngs::StdRng};
-
-        let limit = MAX_PACKET_SIZE as usize;
-        let mut data = vec![0; limit];
-        StdRng::seed_from_u64(42).fill_bytes(&mut data);
-        assert_oversized_rollback(&data, CompressionThreshold(256), limit);
-        assert_oversized_rollback(&data, CompressionThreshold(i32::MAX), limit);
-        assert_oversized_rollback(
-            &vec![0; MAX_UNCOMPRESSED_SIZE],
-            CompressionThreshold(256),
-            MAX_UNCOMPRESSED_SIZE,
-        );
-    }
-
-    #[test]
-    fn invalid_field_rolls_back_packet_id() {
-        let mut encoder = PacketEncoder::new();
-        let err = encoder
-            .append_packet(&HelloC2s {
-                username: Bounded("12345678901234567"),
-                profile_id: uuid::Uuid::nil(),
-            })
-            .unwrap_err();
-        assert!(!err.is::<PacketTooLarge>());
-        assert!(encoder.take().is_empty());
-    }
 }

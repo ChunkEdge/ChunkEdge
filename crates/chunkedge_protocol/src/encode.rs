@@ -11,11 +11,12 @@ use tracing::warn;
 use crate::MAX_UNCOMPRESSED_SIZE;
 use crate::{CompressionThreshold, MAX_PACKET_SIZE, Packet};
 
-/// A packet exceeded the size limit for a single frame.
+/// A packet or one of its fields exceeded a protocol size limit.
 #[derive(Copy, Clone, Debug, thiserror::Error)]
-#[error("{packet} is {size} bytes, exceeding the maximum packet size of {limit} bytes")]
+#[error("{packet} exceeds the limit of {limit} {unit} (got {size})")]
 pub struct PacketTooLarge {
     pub packet: &'static str,
+    pub unit: &'static str,
     pub size: usize,
     pub limit: usize,
 }
@@ -25,6 +26,7 @@ fn check_size<P: Packet>(size: usize, limit: usize) -> anyhow::Result<()> {
         size <= limit,
         PacketTooLarge {
             packet: P::NAME,
+            unit: "packet bytes",
             size,
             limit
         }
@@ -519,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_field_rolls_back_packet_id() {
+    fn oversized_field_rolls_back_packet_id() {
         let mut encoder = PacketEncoder::new();
         let err = encoder
             .append_packet(&HelloC2s {
@@ -527,7 +529,11 @@ mod tests {
                 profile_id: uuid::Uuid::nil(),
             })
             .unwrap_err();
-        assert!(!err.is::<PacketTooLarge>());
+        let size = err.downcast_ref::<PacketTooLarge>().unwrap();
+        assert_eq!(
+            (size.packet, size.size, size.limit),
+            (HelloC2s::NAME, 17, 16)
+        );
         assert!(encoder.take().is_empty());
     }
 }

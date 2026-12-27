@@ -365,3 +365,32 @@ fn oversized_cached_tags_disconnect_viewers() {
     app.update();
     assert!(app.world().get::<Client>(client).is_none());
 }
+
+#[test]
+fn oversized_chunk_field_disconnects_client() {
+    use crate::protocol::WritePacket;
+    use crate::protocol::packets::play::LevelChunkWithLightS2c;
+
+    let ScenarioSingleClient {
+        mut app, client, ..
+    } = ScenarioSingleClient::new();
+    app.update();
+    let data = vec![0; 2097153];
+    app.world_mut()
+        .get_mut::<Client>(client)
+        .unwrap()
+        .write_packet(&LevelChunkWithLightS2c {
+            pos: ChunkPos::new(0, 0),
+            blocks_and_biomes: chunkedge_binary::Bounded(&data),
+            heightmaps: Default::default(),
+            block_entities: Default::default(),
+            sky_light_mask: Default::default(),
+            block_light_mask: Default::default(),
+            empty_sky_light_mask: Default::default(),
+            empty_block_light_mask: Default::default(),
+            sky_light_arrays: Default::default(),
+            block_light_arrays: Default::default(),
+        });
+    app.update();
+    assert!(app.world().get::<Client>(client).is_none());
+}

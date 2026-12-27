@@ -75,11 +75,7 @@ impl<T: Encode> Encode for [T] {
 impl<T: Encode, const MAX_LEN: usize> Encode for Bounded<&'_ [T], MAX_LEN> {
     fn encode(&self, mut w: impl Write) -> anyhow::Result<()> {
         let len = self.len();
-        ensure!(
-            len <= MAX_LEN,
-            "length of {} slice exceeds max of {MAX_LEN} (got {len})",
-            std::any::type_name::<T>(),
-        );
+        Self::check_len(len, "elements")?;
 
         VarInt(len as i32).encode(&mut w)?;
 

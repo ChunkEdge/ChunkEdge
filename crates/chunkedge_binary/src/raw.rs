@@ -34,11 +34,7 @@ impl<'a> Decode<'a> for RawBytes<'a> {
 /// Raises an encoding error if the inner slice is longer than `MAX_BYTES`.
 impl<const MAX_BYTES: usize> Encode for Bounded<RawBytes<'_>, MAX_BYTES> {
     fn encode(&self, w: impl Write) -> anyhow::Result<()> {
-        ensure!(
-            self.len() <= MAX_BYTES,
-            "cannot encode more than {MAX_BYTES} raw bytes (got {} bytes)",
-            self.len()
-        );
+        Self::check_len(self.len(), "bytes")?;
 
         self.0.encode(w)
     }

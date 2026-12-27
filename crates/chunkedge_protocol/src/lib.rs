@@ -135,7 +135,18 @@ pub trait Packet: std::fmt::Debug {
             .encode(&mut w)
             .context("failed to encode packet ID")?;
 
-        self.encode(w)
+        self.encode(w).map_err(|err| {
+            if let Some(&bound) = err.downcast_ref::<chunkedge_binary::BoundExceeded>() {
+                err.context(encode::PacketTooLarge {
+                    packet: Self::NAME,
+                    size: bound.size,
+                    limit: bound.limit,
+                    unit: bound.unit,
+                })
+            } else {
+                err
+            }
+        })
     }
 }
 

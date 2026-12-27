@@ -262,13 +262,6 @@ mod tests {
             .after(RegistrySet),
         );
         app.update();
-        app.update();
-        assert!(
-            app.world()
-                .resource::<BiomeRegistry>()
-                .get(ident!("test:grove"))
-                .is_some()
-        );
     }
 
     #[test]

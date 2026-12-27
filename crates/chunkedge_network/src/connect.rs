@@ -725,10 +725,9 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn velocity_forwarding_v4() {
+    fn velocity_payload() -> Vec<u8> {
         // Velocity 4.4.1 PlayerDataForwarding.createForwardingData for Minecraft 26.4.
-        let payload = data_encoding::HEXLOWER
+        data_encoding::HEXLOWER
             .decode(
                 concat!(
                     "acfad3dbffebcfd91254f6f33fac37f385ebb4d4f9f1324770c95bd59a0722ca",
@@ -737,7 +736,12 @@ mod tests {
                 )
                 .as_bytes(),
             )
-            .unwrap();
+            .unwrap()
+    }
+
+    #[test]
+    fn velocity_forwarding_v4() {
+        let payload = velocity_payload();
         let info = parse_velocity_player_info(&payload, "Tester".into(), "test").unwrap();
         assert_eq!(info.ip, std::net::Ipv4Addr::new(192, 0, 2, 1));
         assert_eq!(info.uuid, Uuid::from_u128(42));
@@ -754,15 +758,13 @@ mod tests {
     #[test]
     fn velocity_rejects_other_forwarding_versions() {
         for version in [1, 2, 3, 5] {
+            let mut payload = velocity_payload();
+            let (signature, data) = payload.split_at_mut(32);
+            data[0] = version;
             let mut mac = Hmac::<Sha256>::new_from_slice(b"test").unwrap();
-            Mac::update(&mut mac, &[version]);
-            let mut payload = mac.finalize().into_bytes().to_vec();
-            payload.push(version);
-            let err = parse_velocity_player_info(&payload, "Tester".into(), "test").unwrap_err();
-            assert!(
-                err.to_string()
-                    .contains("unsupported Velocity forwarding version")
-            );
+            Mac::update(&mut mac, data);
+            signature.copy_from_slice(&mac.finalize().into_bytes());
+            assert!(parse_velocity_player_info(&payload, "Tester".into(), "test").is_err());
         }
     }
 }

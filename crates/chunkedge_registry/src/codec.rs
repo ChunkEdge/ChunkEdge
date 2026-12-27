@@ -8,6 +8,8 @@ use tracing::error;
 
 use crate::RegistrySet;
 
+type EntryIds = BTreeMap<Ident<String>, BTreeMap<Ident<String>, i32>>;
+
 pub(super) fn build(app: &mut App) {
     app.init_resource::<RegistryCodec>()
         .add_systems(PostStartup, freeze_registry_codec.in_set(RegistrySet));
@@ -25,7 +27,7 @@ pub(super) fn build(app: &mut App) {
 pub struct RegistryCodec {
     registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
     synchronized: BTreeSet<Ident<String>>,
-    frozen: bool,
+    ids: Option<EntryIds>,
 }
 
 #[derive(Clone, Debug)]
@@ -40,13 +42,26 @@ impl RegistryCodec {
         &self.registries
     }
 
+    /// Looks up a network ID by fully qualified registry and entry name.
+    /// Before registration finishes the entries can still be reordered.
+    pub fn entry_id(&self, registry: &str, name: &str) -> Option<i32> {
+        if let Some(ids) = &self.ids {
+            return ids.get(registry)?.get(name).copied();
+        }
+        self.registries
+            .get(registry)?
+            .iter()
+            .position(|entry| entry.name.as_str() == name)
+            .map(|id| id as i32)
+    }
+
     /// Returns the registry map for setup. Panics after the codec freezes.
     /// Startup rejects unknown registries, duplicate entry names, and missing
     /// or empty variant registries.
     #[track_caller]
     pub fn registries_mut(&mut self) -> &mut BTreeMap<Ident<String>, Vec<RegistryValue>> {
         assert!(
-            !self.frozen,
+            self.ids.is_none(),
             "RegistryCodec is frozen. Configure registries during Startup."
         );
         &mut self.registries
@@ -109,12 +124,12 @@ impl Default for RegistryCodec {
         Self {
             synchronized: registries.keys().cloned().collect(),
             registries,
-            frozen: false,
+            ids: None,
         }
     }
 }
 
-fn freeze_registry_codec(mut codec: ResMut<RegistryCodec>) {
+pub(super) fn freeze_registry_codec(mut codec: ResMut<RegistryCodec>) {
     // RegistryDataLoader only loads synchronized registries and requires
     // every animal, sound and painting variant registry to be nonempty.
     for key in &codec.synchronized {
@@ -128,19 +143,21 @@ fn freeze_registry_codec(mut codec: ResMut<RegistryCodec>) {
             );
         }
     }
+    let mut ids = BTreeMap::new();
     for (key, entries) in &codec.registries {
         assert!(
             codec.synchronized.contains(key),
             "vanilla does not synchronize registry {key}"
         );
-        let mut names = BTreeSet::new();
-        for entry in entries {
+        let mut names = BTreeMap::new();
+        for (id, entry) in entries.iter().enumerate() {
             assert!(
-                names.insert(&entry.name),
+                names.insert(entry.name.clone(), id as i32).is_none(),
                 "duplicate entry {} in registry {key}",
                 entry.name
             );
         }
+        ids.insert(key.clone(), names);
     }
-    codec.frozen = true;
+    codec.ids = Some(ids);
 }

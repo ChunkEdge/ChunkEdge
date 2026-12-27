@@ -802,13 +802,14 @@ fn build_entities() -> anyhow::Result<TokenStream> {
             let data_type = handlers
                 .get(&handler)
                 .with_context(|| format!("missing tracked-data handler {handler} in misc.json"))?;
-            let is_variant = handler.ends_with("_variant");
+            let is_variant = entity_enums::is_registry_variant(&handler);
             let codec_param = is_variant.then(|| quote!(codec: Option<Res<RegistryCodec>>,));
-            let encodable_expr = if is_variant && handler != "painting_variant" {
-                quote!(value.0.network_id(codec.as_deref()))
-            } else {
-                field.default_value.encodable_expr(quote!(value.0))
-            };
+            let encodable_expr =
+                if is_variant && !matches!(field.default_value, Value::PaintingVariant(_)) {
+                    quote!(value.0.network_id(codec.as_deref()))
+                } else {
+                    field.default_value.encodable_expr(quote!(value.0))
+                };
 
             let insert =
                 quote!(tracked_data.insert_init_value(#data_index, #data_type, #encodable_expr););

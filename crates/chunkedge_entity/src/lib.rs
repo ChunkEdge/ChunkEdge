@@ -547,13 +547,7 @@ fn variant_id(
     let Some(codec) = codec else {
         return VarInt(vanilla_id);
     };
-    let entries = &codec.registries()[registry];
-    VarInt(
-        entries
-            .iter()
-            .position(|entry| entry.name.as_str() == name)
-            .unwrap_or(0) as i32,
-    )
+    VarInt(codec.entry_id(registry, name).unwrap_or(0))
 }
 
 struct TrackedPaintingVariant<'a>(

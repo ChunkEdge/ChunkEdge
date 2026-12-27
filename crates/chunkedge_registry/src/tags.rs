@@ -11,7 +11,6 @@ pub use chunkedge_protocol::packets::play::update_tags_s2c::RegistryMap;
 use chunkedge_server_common::Server;
 use serde::Deserialize;
 
-use crate::codec::RegistryValue;
 use crate::{RegistryCodec, RegistrySet};
 
 type TagGroup<T> = BTreeMap<Ident<String>, Vec<T>>;
@@ -23,12 +22,11 @@ enum ExtractedGroup {
     Dynamic(TagGroup<Ident<String>>),
 }
 
-fn resolve(entries: &[RegistryValue], tags: &TagGroup<Ident<String>>) -> TagGroup<VarInt> {
-    let ids: BTreeMap<_, _> = entries
-        .iter()
-        .enumerate()
-        .map(|(i, entry)| (&entry.name, VarInt(i as i32)))
-        .collect();
+fn resolve(
+    codec: &RegistryCodec,
+    registry: &str,
+    tags: &TagGroup<Ident<String>>,
+) -> TagGroup<VarInt> {
     tags.iter()
         .map(|(tag, names)| {
             // Entries removed during startup no longer belong to any tag.
@@ -36,7 +34,7 @@ fn resolve(entries: &[RegistryValue], tags: &TagGroup<Ident<String>>) -> TagGrou
                 tag.clone(),
                 names
                     .iter()
-                    .filter_map(|name| ids.get(name).copied())
+                    .filter_map(|name| codec.entry_id(registry, name.as_str()).map(VarInt))
                     .collect(),
             )
         })
@@ -68,7 +66,10 @@ pub(super) fn build(app: &mut App) {
         )
         .add_systems(
             PostStartup,
-            (resolve_default_tags, cache_tags_packet)
+            (
+                resolve_default_tags.after(crate::codec::freeze_registry_codec),
+                cache_tags_packet,
+            )
                 .chain()
                 .in_set(RegistrySet),
         )
@@ -94,10 +95,10 @@ impl TagsRegistry {
             let entries = match group {
                 ExtractedGroup::Static(entries) => entries,
                 ExtractedGroup::Dynamic(names) => {
-                    let Some(entries) = codec.registries().get(&registry) else {
+                    if !codec.registries().contains_key(&registry) {
                         continue;
                     };
-                    let ids = resolve(entries, &names);
+                    let ids = resolve(codec, registry.as_str(), &names);
                     tags.startup_defaults
                         .insert(registry.clone(), (ids.clone(), names));
                     ids
@@ -119,7 +120,7 @@ impl TagsRegistry {
 
 fn resolve_default_tags(mut tags: ResMut<TagsRegistry>, codec: Res<RegistryCodec>) {
     for (registry, (original, names)) in std::mem::take(&mut tags.startup_defaults) {
-        let Some(entries) = codec.registries().get(&registry) else {
+        if !codec.registries().contains_key(&registry) {
             tags.registries.remove(&registry);
             continue;
         };
@@ -127,7 +128,7 @@ fn resolve_default_tags(mut tags: ResMut<TagsRegistry>, codec: Res<RegistryCodec
             continue;
         };
         // Keep explicit startup overrides and deletions.
-        for (tag, ids) in resolve(entries, &names) {
+        for (tag, ids) in resolve(&codec, registry.as_str(), &names) {
             if let Some(current) = group.get_mut(&tag)
                 && *current == original[&tag]
             {

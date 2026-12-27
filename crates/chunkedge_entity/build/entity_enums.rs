@@ -76,7 +76,7 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         );
 
         let enum_name = format_ident!("{rust_name}");
-        if registry_name.ends_with("_variant") {
+        if is_registry_variant(registry_name) {
             let registry = format!("minecraft:{registry_name}");
             output.extend(quote! {
                 impl #enum_name {
@@ -99,13 +99,17 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
     Ok(output)
 }
 
+pub(super) fn is_registry_variant(handler: &str) -> bool {
+    handler.ends_with("_variant")
+}
+
 fn metadata_enum_name(registry_name: &str) -> Option<String> {
     match registry_name {
         "villager_type" | "villager_profession" | "humanoid_arm" | "pose" => {
             Some(registry_name.to_pascal_case())
         }
         "painting_variant" => None, // Generated together with painting dimensions.
-        name if name.ends_with("_variant") || name.ends_with("_state") => {
+        name if is_registry_variant(name) || name.ends_with("_state") => {
             Some(name.to_pascal_case())
         }
         _ => None,

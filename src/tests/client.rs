@@ -373,24 +373,32 @@ fn oversized_chunk_field_disconnects_client() {
 
     let ScenarioSingleClient {
         mut app, client, ..
-    } = ScenarioSingleClient::new();
+    } = ScenarioSingleClient::with_compression(crate::protocol::CompressionThreshold(256));
     app.update();
-    let data = vec![0; 2097153];
+    // Both frames compress well below the frame limit. Only the field length differs.
+    let data = vec![0; 2_097_153];
+    let mut packet = LevelChunkWithLightS2c {
+        pos: ChunkPos::new(0, 0),
+        blocks_and_biomes: chunkedge_binary::Bounded(&data[..2_097_152]),
+        heightmaps: Default::default(),
+        block_entities: Default::default(),
+        sky_light_mask: Default::default(),
+        block_light_mask: Default::default(),
+        empty_sky_light_mask: Default::default(),
+        empty_block_light_mask: Default::default(),
+        sky_light_arrays: Default::default(),
+        block_light_arrays: Default::default(),
+    };
     app.world_mut()
         .get_mut::<Client>(client)
         .unwrap()
-        .write_packet(&LevelChunkWithLightS2c {
-            pos: ChunkPos::new(0, 0),
-            blocks_and_biomes: chunkedge_binary::Bounded(&data),
-            heightmaps: Default::default(),
-            block_entities: Default::default(),
-            sky_light_mask: Default::default(),
-            block_light_mask: Default::default(),
-            empty_sky_light_mask: Default::default(),
-            empty_block_light_mask: Default::default(),
-            sky_light_arrays: Default::default(),
-            block_light_arrays: Default::default(),
-        });
+        .write_packet(&packet);
+    app.update();
+    packet.blocks_and_biomes = chunkedge_binary::Bounded(&data);
+    app.world_mut()
+        .get_mut::<Client>(client)
+        .unwrap()
+        .write_packet(&packet);
     app.update();
     assert!(app.world().get::<Client>(client).is_none());
 }

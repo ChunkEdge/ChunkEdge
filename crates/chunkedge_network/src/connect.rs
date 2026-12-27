@@ -46,7 +46,10 @@ use uuid::Uuid;
 
 use crate::legacy_ping::try_handle_legacy_ping;
 use crate::packet_io::PacketIo;
-use crate::{CleanupOnDrop, ConnectionMode, NewClientInfo, ServerListPing, SharedNetworkState};
+use crate::{
+    CleanupOnDrop, ConfigurationPackets, ConnectionMode, NewClientInfo, ServerListPing,
+    SharedNetworkState,
+};
 
 /// The modern forwarding protocol version ChunkEdge requests and accepts from Velocity.
 pub const VELOCITY_SUPPORTED_VERSION: u8 = 4;
@@ -94,7 +97,10 @@ pub(super) fn encode_tags_packet(
 }
 
 /// Accepts new connections to the server as they occur.
-pub(super) async fn do_accept_loop(shared: SharedNetworkState, registry_packets: Bytes) {
+pub(super) async fn do_accept_loop(
+    shared: SharedNetworkState,
+    registry_packets: ConfigurationPackets,
+) {
     let listener = match TcpListener::bind(shared.0.address).await {
         Ok(listener) => listener,
         Err(e) => {
@@ -138,7 +144,7 @@ async fn handle_connection(
     shared: SharedNetworkState,
     mut stream: TcpStream,
     remote_addr: SocketAddr,
-    registry_packets: Bytes,
+    registry_packets: ConfigurationPackets,
 ) {
     trace!("handling connection");
 
@@ -185,7 +191,7 @@ async fn handle_handshake(
     shared: SharedNetworkState,
     mut io: PacketIo,
     remote_addr: SocketAddr,
-    registry_packets: Bytes,
+    registry_packets: ConfigurationPackets,
 ) -> anyhow::Result<()> {
     let handshake = io.recv_packet::<IntentionC2s>().await?;
 
@@ -316,7 +322,7 @@ async fn handle_login(
     io: &mut PacketIo,
     remote_addr: SocketAddr,
     handshake: HandshakeData,
-    registry_packets: Bytes,
+    registry_packets: ConfigurationPackets,
 ) -> anyhow::Result<Option<(NewClientInfo, CleanupOnDrop)>> {
     if handshake.protocol_version != PROTOCOL_VERSION {
         io.send_packet(&LoginDisconnectS2c {
@@ -424,9 +430,9 @@ async fn handle_login(
 
     let _: SelectKnownPacksC2s = io.recv_configuration().await?;
 
-    io.send_encoded_packets(&registry_packets).await?;
+    io.send_configuration_packets(registry_packets).await?;
     let tags = shared.0.tags_packet.read().unwrap().clone();
-    io.send_encoded_packets(&tags).await?;
+    io.send_configuration_packets(tags).await?;
 
     io.send_packet(&FinishConfigurationS2c {}).await?;
 
@@ -682,6 +688,71 @@ fn parse_velocity_player_info(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chunkedge_protocol::encode::PacketTooLarge;
+    use tokio::io::AsyncReadExt;
+
+    async fn local_connection() -> anyhow::Result<(PacketIo, TcpStream)> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let peer = TcpStream::connect(listener.local_addr()?).await?;
+        let (stream, _) = listener.accept().await?;
+        Ok((
+            PacketIo::new(stream, PacketEncoder::new(), PacketDecoder::new()),
+            peer,
+        ))
+    }
+
+    #[tokio::test]
+    async fn oversized_disconnect_drains_pending_bytes_before_close() -> anyhow::Result<()> {
+        use chunkedge_protocol::packets::play::DisconnectS2c;
+
+        let (io, mut peer) = local_connection().await?;
+        let info = login_offline(peer.local_addr()?, "Tester".into())?;
+        // The channel only holds four bytes, forcing the remainder into pending output.
+        let mut args = io.into_client_args(info, false, 1024, 4, 1024, CleanupOnDrop(None));
+        let disconnect = PacketTooLarge::disconnect_packet();
+        args.enc.append_packet(&disconnect)?;
+        args.conn.send_final(args.enc.take())?;
+        drop(args);
+
+        let mut buf = Vec::new();
+        tokio::time::timeout(Duration::from_secs(2), peer.read_to_end(&mut buf)).await??;
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_slice(&buf);
+        let frame = decoder.try_next_packet()?.unwrap();
+        assert_eq!(frame.decode::<DisconnectS2c>()?.reason, disconnect.reason);
+        assert!(decoder.try_next_packet()?.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn oversized_configuration_sends_disconnect() -> anyhow::Result<()> {
+        use chunkedge_protocol::MAX_PACKET_SIZE;
+        use chunkedge_protocol::packets::configuration::DisconnectS2c;
+
+        let (mut io, mut peer) = local_connection().await?;
+        let err = PacketTooLarge {
+            packet: "UpdateTagsS2c",
+            size: MAX_PACKET_SIZE as usize + 1,
+            limit: MAX_PACKET_SIZE as usize,
+        };
+        assert!(
+            io.send_configuration_packets(Err(err))
+                .await
+                .unwrap_err()
+                .is::<PacketTooLarge>()
+        );
+        drop(io);
+        let mut buf = Vec::new();
+        peer.read_to_end(&mut buf).await?;
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_slice(&buf);
+        let frame = decoder.try_next_packet()?.unwrap();
+        assert_eq!(
+            frame.decode::<DisconnectS2c>()?.reason,
+            PacketTooLarge::disconnect_packet().reason
+        );
+        Ok(())
+    }
 
     #[test]
     fn configuration_preserves_custom_registry_entries_and_ids() -> anyhow::Result<()> {

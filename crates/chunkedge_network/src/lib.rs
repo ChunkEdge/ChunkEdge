@@ -17,6 +17,7 @@ pub use async_trait::async_trait;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
+use chunkedge_protocol::encode::PacketTooLarge;
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::client_information_c2s::{
     ChatMode, DisplayedSkinParts, MainArm,
@@ -75,7 +76,7 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     };
 
     let shared = SharedNetworkState(Arc::new(SharedNetworkStateInner {
-        tags_packet: RwLock::default(),
+        tags_packet: RwLock::new(Ok(Bytes::new())),
         callbacks: settings.callbacks.clone(),
         address: settings.address,
         incoming_byte_limit: settings.incoming_byte_limit,
@@ -99,8 +100,8 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 
     // System for starting the accept loop.
     let start_accept_loop = move |shared: Res<SharedNetworkState>, codec: Res<RegistryCodec>| {
-        let packets = connect::encode_registry_packets(&codec, shared.0.threshold)
-            .expect("failed to encode registry data for joining clients");
+        let packets =
+            configuration_packets(connect::encode_registry_packets(&codec, shared.0.threshold));
         let _guard = shared.0.tokio_handle.enter();
         tokio::spawn(do_accept_loop(shared.into_inner().clone(), packets));
     };
@@ -144,10 +145,20 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
+// Cache size errors as well as bytes so each joining client receives a
+// configuration disconnect if a required packet cannot be sent.
+type ConfigurationPackets = Result<Bytes, PacketTooLarge>;
+
+fn configuration_packets(result: anyhow::Result<Bytes>) -> ConfigurationPackets {
+    result.map_err(|err| {
+        err.downcast::<PacketTooLarge>()
+            .expect("failed to encode configuration packets")
+    })
+}
+
 fn cache_configuration_tags(shared: Res<SharedNetworkState>, tags: Res<TagsRegistry>) {
     if tags.is_changed() {
-        let packet = connect::encode_tags_packet(&tags, shared.0.threshold)
-            .expect("failed to encode tags for joining clients");
+        let packet = configuration_packets(connect::encode_tags_packet(&tags, shared.0.threshold));
         *shared.0.tags_packet.write().unwrap() = packet;
     }
 }
@@ -170,7 +181,7 @@ impl SharedNetworkState {
 }
 struct SharedNetworkStateInner {
     // Login tasks read the latest tags just before finishing configuration.
-    tags_packet: RwLock<Bytes>,
+    tags_packet: RwLock<ConfigurationPackets>,
     callbacks: ErasedNetworkCallbacks,
     address: SocketAddr,
     incoming_byte_limit: usize,

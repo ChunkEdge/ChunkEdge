@@ -130,7 +130,7 @@ pub(super) fn initial_join(
 
         // The login packet is prepended so that it's sent before all the other packets.
         // Some packets don't work correctly when sent before the game join packet.
-        _ = client.enc.prepend_packet(&LoginS2c {
+        _ = client.prepend_packet(&LoginS2c {
             entity_id: entity_id.get(),
             is_hardcore: spawn.is_hardcore.0,
             game_mode: *spawn.game_mode,

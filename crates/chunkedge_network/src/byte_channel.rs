@@ -47,6 +47,15 @@ struct Inner {
 }
 
 impl ByteSender {
+    /// Append the already bounded pending output and close the channel. The
+    /// receiver drains the queued bytes before reporting the disconnect.
+    pub(crate) fn finish(&mut self, pending: BytesMut) {
+        let mut inner = self.shared.mtx.lock().unwrap();
+        inner.bytes.unsplit(pending);
+        inner.disconnected = true;
+        self.shared.notify.notify_one();
+    }
+
     pub(crate) fn take_capacity(&mut self, additional: usize) -> BytesMut {
         let mut lck = self.shared.mtx.lock().unwrap();
 

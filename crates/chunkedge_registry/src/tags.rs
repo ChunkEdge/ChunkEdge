@@ -22,23 +22,62 @@ enum ExtractedGroup {
     Dynamic(TagGroup<Ident<String>>),
 }
 
-fn resolve(
-    codec: &RegistryCodec,
-    registry: &str,
-    tags: &TagGroup<Ident<String>>,
-) -> TagGroup<VarInt> {
-    tags.iter()
-        .map(|(tag, names)| {
-            // Entries removed during startup no longer belong to any tag.
-            (
-                tag.clone(),
-                names
-                    .iter()
-                    .filter_map(|name| codec.entry_id(registry, name.as_str()).map(VarInt))
-                    .collect(),
-            )
-        })
-        .collect()
+/// Tags available during registration. Dynamic registry IDs can change until
+/// registration finishes, so their members are identified by name.
+#[derive(Resource, Debug)]
+pub struct StartupTags {
+    pub dynamic: BTreeMap<Ident<String>, TagGroup<Ident<String>>>,
+    pub static_groups: RegistryMap,
+}
+
+impl Default for StartupTags {
+    fn default() -> Self {
+        let extracted: BTreeMap<Ident<String>, ExtractedGroup> =
+            serde_json::from_str(include_str!("../extracted/tags.json"))
+                .expect("tags.json must have expected structure");
+        let mut dynamic = BTreeMap::new();
+        let mut static_groups = RegistryMap::new();
+        for (registry, group) in extracted {
+            match group {
+                ExtractedGroup::Static(entries) => {
+                    static_groups.insert(registry, entries);
+                }
+                ExtractedGroup::Dynamic(names) => {
+                    dynamic.insert(registry, names);
+                }
+            }
+        }
+        Self {
+            dynamic,
+            static_groups,
+        }
+    }
+}
+
+impl StartupTags {
+    fn resolve(self, codec: &RegistryCodec) -> RegistryMap {
+        let mut groups = self.static_groups;
+        for (registry, tags) in self.dynamic {
+            if !codec.registries().contains_key(&registry) {
+                continue;
+            }
+            let entries = tags
+                .into_iter()
+                .map(|(tag, names)| {
+                    // Removed entries no longer belong to any tag.
+                    let ids = names
+                        .iter()
+                        .filter_map(|name| {
+                            codec.entry_id(registry.as_str(), name.as_str()).map(VarInt)
+                        })
+                        .collect();
+                    (tag, ids)
+                })
+                .collect();
+            groups.insert(registry, entries);
+        }
+        groups
+    }
 }
 
 /// Groups registry entries by tag. Tags can change after startup because
@@ -46,24 +85,16 @@ fn resolve(
 ///
 /// Edit [`Self::registries`] during [`Update`] to send the new tags to all
 /// connected clients in [`PostUpdate`].
-/// Tags added or replaced in [`Startup`] must use the final registry IDs.
+/// Use [`StartupTags`] while registering entries.
 #[derive(Debug, Resource, Default)]
 pub struct TagsRegistry {
     pub registries: RegistryMap,
-    startup_defaults: BTreeMap<Ident<String>, (TagGroup<VarInt>, TagGroup<Ident<String>>)>,
     known_groups: BTreeSet<Ident<String>>,
     cached_packet: PacketBatch,
 }
 
 pub(super) fn build(app: &mut App) {
-    app.init_resource::<TagsRegistry>()
-        .add_systems(
-            PreStartup,
-            (|mut tags: ResMut<TagsRegistry>, codec: Res<RegistryCodec>| {
-                *tags = TagsRegistry::from_codec(&codec);
-            })
-            .after(crate::biome::load_default_biomes),
-        )
+    app.init_resource::<StartupTags>()
         .add_systems(
             PostStartup,
             (
@@ -86,56 +117,21 @@ impl TagsRegistry {
         writer.write_packet_batch(self.sync_tags_packet());
     }
 
-    fn from_codec(codec: &RegistryCodec) -> Self {
-        let extracted: BTreeMap<Ident<String>, ExtractedGroup> =
-            serde_json::from_str(include_str!("../extracted/tags.json"))
-                .expect("tags.json must have expected structure");
-        let mut tags = Self::default();
-        for (registry, group) in extracted {
-            let entries = match group {
-                ExtractedGroup::Static(entries) => entries,
-                ExtractedGroup::Dynamic(names) => {
-                    if !codec.registries().contains_key(&registry) {
-                        continue;
-                    };
-                    let ids = resolve(codec, registry.as_str(), &names);
-                    tags.startup_defaults
-                        .insert(registry.clone(), (ids.clone(), names));
-                    ids
-                }
-            };
-            tags.registries.insert(registry, entries);
-        }
-        tags
-    }
-
     /// Returns tags for the unmodified default codec. Use the app's [`TagsRegistry`]
     /// for the IDs assigned to clients after startup.
     pub fn default_tags() -> chunkedge_protocol::packets::configuration::UpdateTagsS2c<'static> {
         chunkedge_protocol::packets::configuration::UpdateTagsS2c {
-            groups: Cow::Owned(Self::from_codec(&RegistryCodec::default()).registries),
+            groups: Cow::Owned(StartupTags::default().resolve(&RegistryCodec::default())),
         }
     }
 }
 
-fn resolve_default_tags(mut tags: ResMut<TagsRegistry>, codec: Res<RegistryCodec>) {
-    for (registry, (original, names)) in std::mem::take(&mut tags.startup_defaults) {
-        if !codec.registries().contains_key(&registry) {
-            tags.registries.remove(&registry);
-            continue;
-        };
-        let Some(group) = tags.registries.get_mut(&registry) else {
-            continue;
-        };
-        // Keep explicit startup overrides and deletions.
-        for (tag, ids) in resolve(&codec, registry.as_str(), &names) {
-            if let Some(current) = group.get_mut(&tag)
-                && *current == original[&tag]
-            {
-                *current = ids;
-            }
-        }
-    }
+fn resolve_default_tags(world: &mut World) {
+    let startup = world.remove_resource::<StartupTags>().unwrap();
+    world.insert_resource(TagsRegistry {
+        registries: startup.resolve(world.resource::<RegistryCodec>()),
+        ..Default::default()
+    });
 }
 
 fn cache_tags_packet(server: Res<Server>, tags: ResMut<TagsRegistry>) {

@@ -18,7 +18,7 @@ pub use codec::RegistryCodec;
 pub use dimension_type::DimensionTypeRegistry;
 use indexmap::IndexMap;
 use indexmap::map::Entry;
-pub use tags::TagsRegistry;
+pub use tags::{StartupTags, TagsRegistry};
 
 pub struct RegistryPlugin;
 
@@ -269,16 +269,17 @@ mod tests {
         let mut app = registry_app();
         app.add_systems(
             Startup,
-            |mut tags: ResMut<TagsRegistry>, mut biomes: ResMut<BiomeRegistry>| {
-                let id = biomes
+            |mut tags: ResMut<StartupTags>, mut biomes: ResMut<BiomeRegistry>| {
+                biomes.remove(ident!("bamboo_jungle")).unwrap();
+                biomes
                     .insert(ident!("test:mesa"), Biome::default())
                     .unwrap();
-                tags.registries
+                tags.dynamic
                     .get_mut("minecraft:worldgen/biome")
                     .unwrap()
                     .get_mut("minecraft:is_badlands")
                     .unwrap()
-                    .push(chunkedge_protocol::VarInt(id.to_index() as i32));
+                    .push(ident!("test:mesa").into());
             },
         );
         app.update();
@@ -308,15 +309,15 @@ mod tests {
         app.add_systems(
             Startup,
             |mut codec: ResMut<RegistryCodec>,
-             mut tags: ResMut<TagsRegistry>,
+             mut tags: ResMut<StartupTags>,
              mut biomes: ResMut<BiomeRegistry>| {
                 codec.registry_mut(ident!("damage_type")).swap(0, 1);
                 biomes.remove(ident!("wooded_badlands"));
-                let group = tags.registries.get_mut("minecraft:worldgen/biome").unwrap();
+                let group = tags.dynamic.get_mut("minecraft:worldgen/biome").unwrap();
                 group.remove("minecraft:is_beach");
                 group.insert(
                     ident!("minecraft:is_forest").into(),
-                    vec![chunkedge_protocol::VarInt(0)],
+                    vec![ident!("plains").into()],
                 );
             },
         );

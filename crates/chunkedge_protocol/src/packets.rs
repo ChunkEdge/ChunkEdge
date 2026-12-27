@@ -546,3 +546,6 @@ pub mod status {
     pub mod status_response_s2c;
     pub use status_response_s2c::StatusResponseS2c;
 }
+
+#[cfg(test)]
+mod wire_tests;

@@ -36,7 +36,7 @@ public class Tags implements Main.Extractor {
                 .filter(entry -> RegistrySynchronization.isNetworkable(entry.key()))
                 .forEach(
                         entry -> {
-                            var serialized = serializeTags(entry.value());
+                            var serialized = serializeTags(entry.value(), true);
                             if (!serialized.isEmpty()) {
                                 registryTags.put(entry.key().identifier().toString(), serialized);
                             }
@@ -51,7 +51,7 @@ public class Tags implements Main.Extractor {
                 .registries()
                 .forEach(
                         entry -> {
-                            var serialized = serializeTags(entry.value());
+                            var serialized = serializeTags(entry.value(), false);
                             if (!serialized.isEmpty()) {
                                 registryTags.putIfAbsent(
                                         entry.key().identifier().toString(), serialized);
@@ -71,21 +71,30 @@ public class Tags implements Main.Extractor {
         return tagsJson;
     }
 
-    private static <T> Map<String, JsonArray> serializeTags(Registry<T> registry) {
+    private static <T> Map<String, JsonArray> serializeTags(Registry<T> registry, boolean dynamic) {
         Map<String, JsonArray> map = new TreeMap<>();
         registry.getTags()
                 .forEach(
                         tag -> {
                             var holders = tag.stream().toList();
-                            JsonArray intList = new JsonArray(holders.size());
+                            JsonArray entries = new JsonArray(holders.size());
                             for (var holder : holders) {
                                 if (!holder.isBound()) {
                                     throw new IllegalStateException(
                                             "Can't serialize unregistered value " + holder);
                                 }
-                                intList.add(registry.getId(holder.value()));
+                                // ChunkEdge assigns dynamic IDs after startup customizations.
+                                if (dynamic) {
+                                    entries.add(
+                                            holder.unwrapKey()
+                                                    .orElseThrow()
+                                                    .identifier()
+                                                    .toString());
+                                } else {
+                                    entries.add(registry.getId(holder.value()));
+                                }
                             }
-                            map.put(tag.key().location().toString(), intList);
+                            map.put(tag.key().location().toString(), entries);
                         });
         return map;
     }

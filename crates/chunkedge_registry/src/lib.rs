@@ -248,6 +248,45 @@ mod tests {
     }
 
     #[test]
+    fn default_tags_follow_final_registry_ids() {
+        let mut app = registry_app();
+        app.add_systems(
+            Startup,
+            |mut codec: ResMut<RegistryCodec>,
+             mut tags: ResMut<TagsRegistry>,
+             mut biomes: ResMut<BiomeRegistry>| {
+                codec.registry_mut(ident!("damage_type")).swap(0, 1);
+                biomes.remove(ident!("wooded_badlands"));
+                let group = tags.registries.get_mut("minecraft:worldgen/biome").unwrap();
+                group.remove("minecraft:is_beach");
+                group.insert(
+                    ident!("minecraft:is_forest").into(),
+                    vec![chunkedge_protocol::VarInt(0)],
+                );
+            },
+        );
+        app.update();
+        let codec = app.world().resource::<RegistryCodec>();
+        let tags = app.world().resource::<TagsRegistry>();
+        let names = |registry: &str, tag: &str| {
+            tags.registries[registry][tag]
+                .iter()
+                .map(|id| codec.registries()[registry][id.0 as usize].name.as_str())
+                .collect::<Vec<_>>()
+        };
+        let biomes = "minecraft:worldgen/biome";
+        assert_eq!(
+            names(biomes, "minecraft:is_badlands"),
+            ["minecraft:badlands", "minecraft:eroded_badlands"]
+        );
+        assert!(!tags.registries[biomes].contains_key("minecraft:is_beach"));
+        assert_eq!(names(biomes, "minecraft:is_forest"), ["minecraft:plains"]);
+        let explosions = names("minecraft:damage_type", "minecraft:is_explosion");
+        assert!(explosions.contains(&"minecraft:bad_respawn_point"));
+        assert!(!explosions.contains(&"minecraft:arrow"));
+    }
+
+    #[test]
     #[should_panic(expected = "BiomeRegistry is frozen")]
     fn cannot_add_biomes_after_startup() {
         let mut app = registry_app();

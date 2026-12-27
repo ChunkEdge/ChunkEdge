@@ -248,6 +248,44 @@ mod tests {
     }
 
     #[test]
+    fn startup_can_extend_default_biome_tags() {
+        let mut app = registry_app();
+        app.add_systems(
+            Startup,
+            |mut tags: ResMut<TagsRegistry>, mut biomes: ResMut<BiomeRegistry>| {
+                let id = biomes
+                    .insert(ident!("test:mesa"), Biome::default())
+                    .unwrap();
+                tags.registries
+                    .get_mut("minecraft:worldgen/biome")
+                    .unwrap()
+                    .get_mut("minecraft:is_badlands")
+                    .unwrap()
+                    .push(chunkedge_protocol::VarInt(id.to_index() as i32));
+            },
+        );
+        app.update();
+        let entries = app
+            .world()
+            .resource::<RegistryCodec>()
+            .registry(BiomeRegistry::KEY);
+        let tags = app.world().resource::<TagsRegistry>();
+        let names = tags.registries["minecraft:worldgen/biome"]["minecraft:is_badlands"]
+            .iter()
+            .map(|id| entries[id.0 as usize].name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                "minecraft:badlands",
+                "minecraft:eroded_badlands",
+                "minecraft:wooded_badlands",
+                "test:mesa"
+            ]
+        );
+    }
+
+    #[test]
     fn default_tags_follow_final_registry_ids() {
         let mut app = registry_app();
         app.add_systems(

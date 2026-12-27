@@ -62,9 +62,10 @@ pub(super) fn build(app: &mut App) {
     app.init_resource::<TagsRegistry>()
         .add_systems(
             PreStartup,
-            |mut tags: ResMut<TagsRegistry>, codec: Res<RegistryCodec>| {
+            (|mut tags: ResMut<TagsRegistry>, codec: Res<RegistryCodec>| {
                 *tags = TagsRegistry::from_codec(&codec);
-            },
+            })
+            .after(crate::biome::load_default_biomes),
         )
         .add_systems(
             PostStartup,

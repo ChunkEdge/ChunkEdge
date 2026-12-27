@@ -32,16 +32,25 @@ impl Plugin for BiomePlugin {
     }
 }
 
-fn load_default_biomes(mut reg: ResMut<BiomeRegistry>, codec: Res<RegistryCodec>) {
+pub(super) fn load_default_biomes(
+    mut reg: ResMut<BiomeRegistry>,
+    mut codec: ResMut<RegistryCodec>,
+) {
+    // Assign plains ID zero in both registries before resolving startup tags.
+    let entries = codec.registry_mut(BiomeRegistry::KEY);
+    if let Some(index) = entries
+        .iter()
+        .position(|entry| entry.name == ident!("plains"))
+    {
+        entries.swap(0, index);
+    }
+
     let mut helper = move || -> anyhow::Result<()> {
-        for value in codec.registry(BiomeRegistry::KEY) {
+        for value in entries.iter() {
             let biome = Biome::deserialize(value.element.clone())?;
 
             reg.insert(value.name.clone(), biome);
         }
-
-        // Move "plains" to the front so that `BiomeId::default()` is the ID of plains.
-        reg.swap_to_front(ident!("plains"));
 
         Ok(())
     };

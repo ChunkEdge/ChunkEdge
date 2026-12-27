@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -12,6 +13,11 @@ use chunkedge_server_common::Server;
 use serde::Deserialize;
 
 use crate::{RegistryCodec, RegistrySet};
+
+static STATIC_REGISTRIES: LazyLock<BTreeSet<&str>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../extracted/static_registries.json"))
+        .expect("static_registries.json must contain static registry names")
+});
 
 type TagGroup<T> = BTreeMap<Ident<String>, Vec<T>>;
 
@@ -132,12 +138,22 @@ fn resolve_default_tags(world: &mut World) {
     });
 }
 
-fn cache_tags_packet(server: Res<Server>, tags: ResMut<TagsRegistry>) {
+fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMut<TagsRegistry>) {
     if !tags.is_changed() {
         return;
     }
 
     let tags = tags.into_inner();
+    // Vanilla looks up every registry, even for empty groups. Filter before
+    // either packet cache or the set of previously sent groups sees the key.
+    tags.registries.retain(|key, _| {
+        let valid =
+            STATIC_REGISTRIES.contains(key.as_str()) || codec.registries().contains_key(key);
+        if !valid {
+            tracing::warn!("Ignoring tags for unknown registry {key}");
+        }
+        valid
+    });
     tags.known_groups.extend(tags.registries.keys().cloned());
 
     // Clients keep tags for groups omitted from the packet. Send an empty

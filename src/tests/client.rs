@@ -283,6 +283,42 @@ fn runtime_tag_updates_reach_existing_and_joining_clients_once() {
 }
 
 #[test]
+fn unknown_tag_groups_never_reach_the_client_or_later_clears() {
+    let ScenarioSingleClient {
+        mut app,
+        mut helper,
+        ..
+    } = ScenarioSingleClient::new();
+    app.update();
+    helper.clear_received();
+
+    let unknown = ident!("test:missing");
+    let empty = ident!("memory_module_type");
+    let tag = ident!("test:first");
+    let mut tags = app.world_mut().resource_mut::<TagsRegistry>();
+    for key in [unknown, empty] {
+        tags.registries
+            .entry(key.into())
+            .or_default()
+            .insert(tag.into(), vec![VarInt(0)]);
+    }
+    app.update();
+    let packets = helper.collect_received();
+    let update = packets.first::<UpdateTagsS2c>();
+    assert!(!update.groups.contains_key(unknown.as_str()));
+    assert_eq!(update.groups[empty.as_str()][tag.as_str()], [VarInt(0)]);
+
+    let mut tags = app.world_mut().resource_mut::<TagsRegistry>();
+    assert!(!tags.registries.contains_key(unknown.as_str()));
+    tags.registries.remove(empty.as_str());
+    app.update();
+    let packets = helper.collect_received();
+    let update = packets.first::<UpdateTagsS2c>();
+    assert!(!update.groups.contains_key(unknown.as_str()));
+    assert!(update.groups[empty.as_str()].is_empty());
+}
+
+#[test]
 fn large_biome_update_reaches_the_client_in_multiple_frames() {
     use crate::client::ViewDistance;
     use crate::protocol::packets::play::ChunksBiomesS2c;

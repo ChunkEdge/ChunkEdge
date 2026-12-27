@@ -81,7 +81,6 @@ chunkedge_server.workspace = true
 chunkedge_text.workspace = true
 chunkedge_weather = { workspace = true, optional = true }
 chunkedge_world_border = { workspace = true, optional = true }
-phf.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
@@ -341,4 +340,4 @@ zero_sized_map_values = "warn"
 unescaped_backticks = "warn"
 
 [package.metadata.cargo-machete]
-ignored = ["chunkedge_ident_macros", "phf"]
+ignored = ["chunkedge_ident_macros"]

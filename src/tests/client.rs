@@ -282,6 +282,66 @@ fn runtime_tag_updates_reach_existing_and_joining_clients_once() {
     assert!(update.groups[block.as_str()].is_empty());
 }
 
+#[test]
+fn large_biome_update_reaches_the_client_in_multiple_frames() {
+    use crate::client::ViewDistance;
+    use crate::protocol::packets::play::ChunksBiomesS2c;
+    use crate::{BiomePos, ChunkView, CompressionThreshold};
+    use chunkedge_registry::BiomeRegistry;
+
+    let ScenarioSingleClient {
+        mut app,
+        client,
+        layer,
+        mut helper,
+    } = ScenarioSingleClient::with_compression(CompressionThreshold(-1));
+    app.world_mut()
+        .entity_mut(client)
+        .insert(ViewDistance::new(10));
+    let mut positions = ChunkView::new(ChunkPos::new(0, 0), 10)
+        .iter()
+        .take(170)
+        .collect::<Vec<_>>();
+    {
+        let mut chunks = app.world_mut().get_mut::<ChunkLayer>(layer).unwrap();
+        for &pos in &positions {
+            chunks.insert_chunk(pos, UnloadedChunk::new());
+        }
+    }
+    app.update();
+    helper.clear_received();
+
+    // Two biomes per section in 170 overworld chunks exceed one frame.
+    let biome = app
+        .world()
+        .resource::<BiomeRegistry>()
+        .index_of(ident!("desert"))
+        .unwrap();
+    let mut chunks = app.world_mut().get_mut::<ChunkLayer>(layer).unwrap();
+    for pos in &positions {
+        for y in (-64..320).step_by(16) {
+            chunks
+                .set_biome(BiomePos::new(pos.x * 16, y, pos.z * 16), biome)
+                .unwrap();
+        }
+    }
+    app.update();
+    assert!(app.world().get::<Client>(client).is_some());
+    let mut received = Vec::new();
+    let mut count = 0;
+    for frame in helper.collect_received().0 {
+        if frame.id == ChunksBiomesS2c::ID {
+            count += 1;
+            let packet = frame.decode::<ChunksBiomesS2c>().unwrap();
+            received.extend(packet.chunks.iter().map(|chunk| chunk.pos));
+        }
+    }
+    assert!(count > 1);
+    received.sort_unstable_by_key(|pos| (pos.x, pos.z));
+    positions.sort_unstable_by_key(|pos| (pos.x, pos.z));
+    assert_eq!(received, positions);
+}
+
 fn oversized_packet() -> SetEntityDataS2c<'static> {
     static DATA: [u8; crate::protocol::MAX_PACKET_SIZE as usize] =
         [0; crate::protocol::MAX_PACKET_SIZE as usize];

@@ -733,6 +733,7 @@ fn handle_layer_messages(
                 }
 
                 let mut chunk_biome_buf = vec![];
+                let mut biome_bytes = 0;
 
                 // Local messages
                 messages.query_local(old_view, |msg, payload| match msg {
@@ -762,9 +763,23 @@ fn handle_layer_messages(
                         }
                     }
                     crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
+                        let data = payload.expect("non-packet message");
+                        // Leave room for chunk positions, length prefixes and zlib overhead.
+                        // A single large chunk still goes through the normal packet limits.
+                        if !chunk_biome_buf.is_empty()
+                            && biome_bytes + data.len()
+                                > chunkedge_protocol::MAX_PACKET_SIZE as usize / 2
+                        {
+                            client.write_packet(&ChunksBiomesS2c {
+                                chunks: Cow::Borrowed(&chunk_biome_buf),
+                            });
+                            chunk_biome_buf.clear();
+                            biome_bytes = 0;
+                        }
+                        biome_bytes += data.len();
                         chunk_biome_buf.push(ChunkBiome {
                             pos,
-                            data: (payload.expect("non-packet message")).into(),
+                            data: data.into(),
                         });
                     }
                     crate::layer::chunk::LocalMsg::ChangeChunkState { pos } => {

@@ -23,7 +23,7 @@ use chunkedge_entity::{
 };
 use chunkedge_entity::{HumanoidArm, query::EntityInitQuery};
 use chunkedge_math::{DVec3, Vec3};
-use chunkedge_protocol::encode::{PacketEncoder, WritePacket};
+use chunkedge_protocol::encode::{PacketEncoder, PacketTooLarge, WritePacket};
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::chunks_biomes_s2c::ChunkBiome;
 use chunkedge_protocol::packets::play::client_information_c2s::{
@@ -165,6 +165,7 @@ impl ClientBundle {
             client: Client {
                 conn: args.conn,
                 enc: args.enc,
+                oversized: None,
                 entity_id,
                 online_mode: args.online_mode,
                 viewed_chunks: HashMap::new(),
@@ -260,6 +261,7 @@ pub struct Client {
     viewed_chunks: HashMap<(Entity, ChunkPos), Arc<()>>,
     pub(crate) online_mode: bool,
     pub(crate) enc: PacketEncoder,
+    oversized: Option<PacketTooLarge>,
     /// Copy of the client's [`EntityId`] component, allocated at construction, so
     /// methods on `Client` can address packets to the client's own entity.
     pub(crate) entity_id: EntityId,
@@ -306,6 +308,10 @@ impl Drop for Client {
 /// Writes packets into this client's packet buffer. The buffer is flushed at
 /// the end of the tick.
 impl WritePacket for Client {
+    fn on_packet_too_large(&mut self, err: PacketTooLarge) {
+        self.oversized = Some(err);
+    }
+
     fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
     where
         P: Packet + Encode,
@@ -334,8 +340,12 @@ impl Client {
     /// call this method yourself.
     ///
     /// Temporary backpressure may leave bytes pending for a later tick. Returns
-    /// an error if the connection failed or its pending-output limit was exceeded.
+    /// an error if the connection failed, its pending-output limit was exceeded,
+    /// or an oversized packet prevented the client from staying in sync.
     pub fn flush_packets(&mut self) -> anyhow::Result<()> {
+        if let Some(err) = self.oversized {
+            return Err(err.into());
+        }
         self.conn.try_send(self.enc.take())
     }
 
@@ -730,11 +740,11 @@ fn handle_layer_messages(
                 for (msg, range) in messages.iter_global() {
                     match msg {
                         crate::layer::chunk::GlobalMsg::Packet => {
-                            client.write_packet_bytes(&bytes[range]);
+                            messages.write_global(msg, range, &mut *client);
                         }
                         crate::layer::chunk::GlobalMsg::PacketExcept { except } => {
                             if self_entity != except {
-                                client.write_packet_bytes(&bytes[range]);
+                                messages.write_global(msg, range, &mut *client);
                             }
                         }
                     }
@@ -745,11 +755,11 @@ fn handle_layer_messages(
                 // Local messages
                 messages.query_local(old_view, |msg, range| match msg {
                     crate::layer::chunk::LocalMsg::PacketAt { .. } => {
-                        client.write_packet_bytes(&bytes[range]);
+                        messages.write_local(msg, range, &mut *client);
                     }
                     crate::layer::chunk::LocalMsg::PacketAtExcept { except, .. } => {
                         if self_entity != except {
-                            client.write_packet_bytes(&bytes[range]);
+                            messages.write_local(msg, range, &mut *client);
                         }
                     }
                     crate::layer::chunk::LocalMsg::RadiusAt {
@@ -757,7 +767,7 @@ fn handle_layer_messages(
                         radius_squared,
                     } => {
                         if in_radius(block_pos, center, radius_squared) {
-                            client.write_packet_bytes(&bytes[range]);
+                            messages.write_local(msg, range, &mut *client);
                         }
                     }
                     crate::layer::chunk::LocalMsg::RadiusAtExcept {
@@ -766,7 +776,7 @@ fn handle_layer_messages(
                         except,
                     } => {
                         if self_entity != except && in_radius(block_pos, center, radius_squared) {
-                            client.write_packet_bytes(&bytes[range]);
+                            messages.write_local(msg, range, &mut *client);
                         }
                     }
                     crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
@@ -821,11 +831,11 @@ fn handle_layer_messages(
                     for (msg, range) in messages.iter_global() {
                         match msg {
                             crate::layer::entity::GlobalMsg::Packet => {
-                                client.write_packet_bytes(&bytes[range]);
+                                messages.write_global(msg, range, &mut *client);
                             }
                             crate::layer::entity::GlobalMsg::PacketExcept { except } => {
                                 if self_entity != except {
-                                    client.write_packet_bytes(&bytes[range]);
+                                    messages.write_global(msg, range, &mut *client);
                                 }
                             }
                             crate::layer::entity::GlobalMsg::DespawnLayer => {
@@ -907,11 +917,11 @@ fn handle_layer_messages(
                             }
                         }
                         crate::layer::entity::LocalMsg::PacketAt { .. } => {
-                            client.write_packet_bytes(&bytes[range]);
+                            messages.write_local(msg, range, &mut *client);
                         }
                         crate::layer::entity::LocalMsg::PacketAtExcept { except, .. } => {
                             if self_entity != except {
-                                client.write_packet_bytes(&bytes[range]);
+                                messages.write_local(msg, range, &mut *client);
                             }
                         }
                         crate::layer::entity::LocalMsg::RadiusAt {
@@ -919,7 +929,7 @@ fn handle_layer_messages(
                             radius_squared,
                         } => {
                             if in_radius(block_pos, center, radius_squared) {
-                                client.write_packet_bytes(&bytes[range]);
+                                messages.write_local(msg, range, &mut *client);
                             }
                         }
                         crate::layer::entity::LocalMsg::RadiusAtExcept {
@@ -929,7 +939,7 @@ fn handle_layer_messages(
                         } => {
                             if self_entity != except && in_radius(block_pos, center, radius_squared)
                             {
-                                client.write_packet_bytes(&bytes[range]);
+                                messages.write_local(msg, range, &mut *client);
                             }
                         }
                     });
@@ -1306,7 +1316,7 @@ fn update_tags(tags: Res<TagsRegistry>, mut clients: Query<&mut Client>) {
         for mut client in &mut clients {
             // New clients already receive the latest tags in initial_join.
             if !client.is_added() {
-                client.write_packet_bytes(tags.sync_tags_packet());
+                tags.write_sync_tags(&mut *client);
             }
         }
     }

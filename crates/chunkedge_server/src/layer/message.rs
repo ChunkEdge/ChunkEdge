@@ -1,8 +1,10 @@
 use core::fmt;
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::ops::Range;
 
-use chunkedge_protocol::ChunkPos;
+use chunkedge_protocol::encode::{PacketTooLarge, PacketWriter, WritePacket};
+use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
@@ -28,7 +30,9 @@ use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 ///   of this chunk position these packet bytes". If two of these messages have
 ///   the same chunk position, then they can just be combined together.
 pub struct Messages<G, L> {
+    failed_global: BTreeMap<G, PacketTooLarge>,
     global: Vec<(G, Range<u32>)>,
+    failed_local: BTreeMap<L, PacketTooLarge>,
     local: Vec<(L, Range<u32>)>,
     bvh: ChunkBvh<MessagePair<L>>,
     staging: Vec<u8>,
@@ -113,6 +117,51 @@ where
         });
     }
 
+    pub(super) fn send_local_packets(
+        &mut self,
+        msg: L,
+        threshold: CompressionThreshold,
+        f: impl FnOnce(&mut PacketWriter),
+    ) {
+        let mut oversized = None;
+        self.send_local_infallible(msg.clone(), |buf| {
+            let mut writer = PacketWriter::new(buf, threshold);
+            f(&mut writer);
+            oversized = writer.oversized;
+        });
+        if let Some(err) = oversized {
+            self.failed_local.insert(msg, err);
+        }
+    }
+
+    pub(super) fn fail_local(&mut self, msg: L, err: PacketTooLarge) {
+        // Queue the route even if no valid packet used it this tick.
+        self.send_local_infallible(msg.clone(), |_| {});
+        self.failed_local.insert(msg, err);
+    }
+
+    pub(crate) fn write_local(&self, msg: L, range: Range<usize>, client: &mut impl WritePacket) {
+        if let Some(err) = self.failed_local.get(&msg) {
+            client.on_packet_too_large(*err);
+        } else {
+            client.write_packet_bytes(&self.ready[range]);
+        }
+    }
+
+    pub(super) fn fail_global(&mut self, msg: G, err: PacketTooLarge) {
+        // Queue the route even if no valid packet used it this tick.
+        self.send_global_infallible(msg.clone(), |_| {});
+        self.failed_global.insert(msg, err);
+    }
+
+    pub(crate) fn write_global(&self, msg: G, range: Range<usize>, client: &mut impl WritePacket) {
+        if let Some(err) = self.failed_global.get(&msg) {
+            client.on_packet_too_large(*err);
+        } else {
+            client.write_packet_bytes(&self.ready[range]);
+        }
+    }
+
     /// Readies messages to be read by clients.
     pub(crate) fn ready(&mut self) {
         debug_assert!(!self.is_ready);
@@ -184,7 +233,9 @@ where
         assert!(self.is_ready);
         self.is_ready = false;
 
+        self.failed_local.clear();
         self.local.clear();
+        self.failed_global.clear();
         self.global.clear();
         self.staging.clear();
         self.ready.clear();
@@ -234,7 +285,9 @@ where
 impl<G, L> Default for Messages<G, L> {
     fn default() -> Self {
         Self {
+            failed_global: BTreeMap::new(),
             global: Default::default(),
+            failed_local: BTreeMap::new(),
             local: Default::default(),
             bvh: Default::default(),
             staging: Default::default(),

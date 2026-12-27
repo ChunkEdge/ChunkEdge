@@ -130,7 +130,7 @@ pub(super) fn initial_join(
 
         // The login packet is prepended so that it's sent before all the other packets.
         // Some packets don't work correctly when sent before the game join packet.
-        _ = client.enc.prepend_packet(&LoginS2c {
+        if let Err(err) = client.enc.prepend_packet(&LoginS2c {
             entity_id: entity_id.get(),
             is_hardcore: spawn.is_hardcore.0,
             game_mode: *spawn.game_mode,
@@ -151,9 +151,15 @@ pub(super) fn initial_join(
             enforces_secure_chat: true,
             // FIXME: add missing sea_level
             sea_level: VarInt(0),
-        });
+        }) {
+            if let Some(size) = err.downcast_ref::<chunkedge_protocol::encode::PacketTooLarge>() {
+                client.on_packet_too_large(*size);
+            } else {
+                tracing::warn!("Failed to encode login packet: {err:#}");
+            }
+        }
 
-        client.write_packet_bytes(tags.sync_tags_packet());
+        tags.write_sync_tags(&mut *client);
 
         client.write_packet(&GameEventS2c {
             kind: GameEventKind::StartWaitingForLevelChunks,

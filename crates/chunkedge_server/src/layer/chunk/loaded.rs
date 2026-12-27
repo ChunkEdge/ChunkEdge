@@ -269,14 +269,16 @@ impl LoadedChunk {
                     let global_y = info.min_y + sect_y as i32 * 16 + i32::from(entry.off_y());
                     let global_z = pos.z * 16 + i32::from(entry.off_z());
 
-                    messages.send_local_infallible(LocalMsg::PacketAt { pos }, |buf| {
-                        let mut writer = PacketWriter::new(buf, info.threshold);
-
-                        writer.write_packet(&BlockUpdateS2c {
-                            position: BlockPos::new(global_x, global_y, global_z),
-                            block_id: BlockState::from_raw(entry.block_state() as u16).unwrap(),
-                        });
-                    });
+                    messages.send_local_packets(
+                        LocalMsg::PacketAt { pos },
+                        info.threshold,
+                        |writer| {
+                            writer.write_packet(&BlockUpdateS2c {
+                                position: BlockPos::new(global_x, global_y, global_z),
+                                block_id: BlockState::from_raw(entry.block_state() as u16).unwrap(),
+                            });
+                        },
+                    );
                 }
                 entries => {
                     let chunk_sect_pos = ChunkSectionPos {
@@ -285,14 +287,16 @@ impl LoadedChunk {
                         z: pos.z,
                     };
 
-                    messages.send_local_infallible(LocalMsg::PacketAt { pos }, |buf| {
-                        let mut writer = PacketWriter::new(buf, info.threshold);
-
-                        writer.write_packet(&SectionBlocksUpdateS2c {
-                            chunk_sect_pos,
-                            blocks: Cow::Borrowed(entries),
-                        });
-                    });
+                    messages.send_local_packets(
+                        LocalMsg::PacketAt { pos },
+                        info.threshold,
+                        |writer| {
+                            writer.write_packet(&SectionBlocksUpdateS2c {
+                                chunk_sect_pos,
+                                blocks: Cow::Borrowed(entries),
+                            });
+                        },
+                    );
                 }
             }
 
@@ -321,9 +325,7 @@ impl LoadedChunk {
             let global_y = info.min_y + y as i32;
             let global_z = pos.z * 16 + z as i32;
 
-            messages.send_local_infallible(LocalMsg::PacketAt { pos }, |buf| {
-                let mut writer = PacketWriter::new(buf, info.threshold);
-
+            messages.send_local_packets(LocalMsg::PacketAt { pos }, info.threshold, |writer| {
                 writer.write_packet(&BlockEntityDataS2c {
                     location: BlockPos::new(global_x, global_y, global_z),
                     kind,
@@ -569,20 +571,23 @@ impl LoadedChunk {
                 })
                 .collect();
 
-            PacketWriter::new(&mut init_packets, info.threshold).write_packet(
-                &LevelChunkWithLightS2c {
-                    pos,
-                    heightmaps: Cow::Owned(heightmaps),
-                    blocks_and_biomes: blocks_and_biomes.as_slice().into(),
-                    block_entities: Cow::Owned(block_entities),
-                    sky_light_mask: Cow::Borrowed(&sky_light_mask),
-                    block_light_mask: Cow::Borrowed(&block_light_mask),
-                    empty_sky_light_mask: Cow::Borrowed(&empty_sky_light_mask),
-                    empty_block_light_mask: Cow::Borrowed(&empty_block_light_mask),
-                    sky_light_arrays: Cow::Borrowed(&sky_light_arrays),
-                    block_light_arrays: Cow::Borrowed(&block_light_arrays),
-                },
-            )
+            let mut cache = PacketWriter::new(&mut init_packets, info.threshold);
+            cache.write_packet(&LevelChunkWithLightS2c {
+                pos,
+                heightmaps: Cow::Owned(heightmaps),
+                blocks_and_biomes: blocks_and_biomes.as_slice().into(),
+                block_entities: Cow::Owned(block_entities),
+                sky_light_mask: Cow::Borrowed(&sky_light_mask),
+                block_light_mask: Cow::Borrowed(&block_light_mask),
+                empty_sky_light_mask: Cow::Borrowed(&empty_sky_light_mask),
+                empty_block_light_mask: Cow::Borrowed(&empty_block_light_mask),
+                sky_light_arrays: Cow::Borrowed(&sky_light_arrays),
+                block_light_arrays: Cow::Borrowed(&block_light_arrays),
+            });
+            if let Some(err) = cache.oversized {
+                writer.on_packet_too_large(err);
+                return;
+            }
         }
 
         writer.write_packet_bytes(&init_packets);

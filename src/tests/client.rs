@@ -281,3 +281,87 @@ fn runtime_tag_updates_reach_existing_and_joining_clients_once() {
     let update = packets.first::<UpdateTagsS2c>();
     assert!(update.groups[block.as_str()].is_empty());
 }
+
+fn oversized_packet() -> SetEntityDataS2c<'static> {
+    static DATA: [u8; crate::protocol::MAX_PACKET_SIZE as usize] =
+        [0; crate::protocol::MAX_PACKET_SIZE as usize];
+    SetEntityDataS2c {
+        entity_id: VarInt(1),
+        tracked_values: chunkedge_binary::RawBytes(&DATA),
+    }
+}
+
+#[test]
+fn oversized_packet_allows_explicit_recovery() {
+    use crate::protocol::WritePacket;
+    let ScenarioSingleClient {
+        mut app, client, ..
+    } = ScenarioSingleClient::new();
+    app.update();
+    let mut sender = app.world_mut().get_mut::<Client>(client).unwrap();
+    assert!(sender.write_packet_fallible(&oversized_packet()).is_err());
+    app.update();
+    app.world_mut()
+        .get_mut::<Client>(client)
+        .unwrap()
+        .write_packet(&oversized_packet());
+    app.update();
+    assert!(app.world().get::<Client>(client).is_none());
+}
+
+#[test]
+fn oversized_broadcast_only_disconnects_intended_viewers() {
+    use crate::layer::{EntityLayer, Layer};
+    use crate::protocol::WritePacket;
+    use crate::protocol::packets::play::KeepAliveS2c;
+    let ScenarioSingleClient {
+        mut app,
+        client,
+        layer,
+        ..
+    } = ScenarioSingleClient::new();
+    let (mut bundle, _helper) = create_mock_client(
+        "other",
+        &mut app.world_mut().resource_mut::<EntityManager>(),
+    );
+    bundle.layer.0 = layer;
+    bundle.visible_chunk_layer.0 = layer;
+    bundle.visible_entity_layers.0.insert(layer);
+    let other = app.world_mut().spawn(bundle).id();
+    app.update();
+
+    let mut chunks = app.world_mut().get_mut::<ChunkLayer>(layer).unwrap();
+    let mut writer = chunks.except_writer(client);
+    writer.write_packet(&KeepAliveS2c { id: 1 });
+    writer.write_packet(&oversized_packet());
+    writer.write_packet(&KeepAliveS2c { id: 2 });
+    app.update();
+    assert!(app.world().get::<Client>(other).is_none());
+    assert!(app.world().get::<Client>(client).is_some());
+
+    app.world_mut()
+        .get_mut::<EntityLayer>(layer)
+        .unwrap()
+        .view_writer(ChunkPos::new(0, 0))
+        .write_packet(&oversized_packet());
+    app.update();
+    assert!(app.world().get::<Client>(client).is_none());
+}
+
+#[test]
+fn oversized_cached_tags_disconnect_viewers() {
+    let ScenarioSingleClient {
+        mut app, client, ..
+    } = ScenarioSingleClient::new();
+    app.update();
+    let mut tags = app.world_mut().resource_mut::<TagsRegistry>();
+    tags.registries
+        .get_mut(ident!("block").as_str())
+        .unwrap()
+        .insert(
+            ident!("test:large").into(),
+            vec![VarInt(1); crate::protocol::MAX_PACKET_SIZE as usize],
+        );
+    app.update();
+    assert!(app.world().get::<Client>(client).is_none());
+}

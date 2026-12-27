@@ -425,7 +425,13 @@ async fn handle_login(
     let _: SelectKnownPacksC2s = io.recv_configuration().await?;
 
     io.send_encoded_packets(&registry_packets).await?;
-    let tags = shared.0.tags_packet.read().unwrap().clone();
+    let tags = shared
+        .0
+        .tags_packet
+        .read()
+        .unwrap()
+        .clone()
+        .context("configuration tags unavailable")?;
     io.send_encoded_packets(&tags).await?;
 
     io.send_packet(&FinishConfigurationS2c {}).await?;

@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_ident::Ident;
 use chunkedge_protocol::VarInt;
-use chunkedge_protocol::encode::{PacketWriter, WritePacket};
+use chunkedge_protocol::encode::{PacketTooLarge, PacketWriter, WritePacket};
 use chunkedge_protocol::packets::play::UpdateTagsS2c;
 pub use chunkedge_protocol::packets::play::update_tags_s2c::RegistryMap;
 use chunkedge_server_common::Server;
@@ -55,6 +55,7 @@ pub struct TagsRegistry {
     startup_defaults: BTreeMap<Ident<String>, (TagGroup<VarInt>, TagGroup<Ident<String>>)>,
     known_groups: BTreeSet<Ident<String>>,
     cached_packet: Vec<u8>,
+    oversized: Option<PacketTooLarge>,
 }
 
 pub(super) fn build(app: &mut App) {
@@ -78,6 +79,14 @@ impl TagsRegistry {
     /// Returns bytes of the cached [`UpdateTagsS2c`] packet.
     pub fn sync_tags_packet(&self) -> &[u8] {
         &self.cached_packet
+    }
+
+    pub fn write_sync_tags<W: WritePacket>(&self, writer: &mut W) {
+        if let Some(err) = self.oversized {
+            writer.on_packet_too_large(err);
+        } else {
+            writer.write_packet_bytes(self.sync_tags_packet());
+        }
     }
 
     fn from_codec(codec: &RegistryCodec) -> Self {
@@ -152,4 +161,5 @@ fn cache_tags_packet(server: Res<Server>, tags: ResMut<TagsRegistry>) {
     tags.cached_packet.clear();
     let mut writer = PacketWriter::new(&mut tags.cached_packet, server.compression_threshold());
     writer.write_packet(&UpdateTagsS2c { groups });
+    tags.oversized = writer.oversized;
 }

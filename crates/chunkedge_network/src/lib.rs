@@ -147,7 +147,8 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 fn cache_configuration_tags(shared: Res<SharedNetworkState>, tags: Res<TagsRegistry>) {
     if tags.is_changed() {
         let packet = connect::encode_tags_packet(&tags, shared.0.threshold)
-            .expect("failed to encode tags for joining clients");
+            .inspect_err(|err| error!("Failed to encode tags for joining clients: {err:#}"))
+            .ok();
         *shared.0.tags_packet.write().unwrap() = packet;
     }
 }
@@ -170,7 +171,7 @@ impl SharedNetworkState {
 }
 struct SharedNetworkStateInner {
     // Login tasks read the latest tags just before finishing configuration.
-    tags_packet: RwLock<Bytes>,
+    tags_packet: RwLock<Option<Bytes>>,
     callbacks: ErasedNetworkCallbacks,
     address: SocketAddr,
     incoming_byte_limit: usize,

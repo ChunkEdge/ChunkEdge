@@ -6,30 +6,11 @@
 
 // Keep packet writes, cached bytes and failures on the same broadcast route.
 macro_rules! layer_writer {
-    ($ty:ty, $this:ident, $layer:expr, $threshold:expr, $send:ident, $fail:ident, $msg:expr) => {
+    ($ty:ty, $this:ident, $layer:expr, $threshold:expr, $send:ident, $msg:expr) => {
         impl WritePacket for $ty {
-            fn write_packet_fallible<P: Packet + Encode>(
-                &mut self,
-                packet: &P,
-            ) -> anyhow::Result<()> {
+            fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
                 let $this = self;
-                let threshold = $threshold;
-                $layer.messages.$send($msg, |b| {
-                    PacketWriter::new(b, threshold).write_packet_fallible(packet)
-                })
-            }
-
-            fn write_packet_bytes(&mut self, bytes: &[u8]) {
-                let $this = self;
-                let _: Result<(), std::convert::Infallible> = $layer.messages.$send($msg, |b| {
-                    b.extend_from_slice(bytes);
-                    Ok(())
-                });
-            }
-
-            fn on_packet_too_large(&mut self, err: chunkedge_protocol::encode::PacketTooLarge) {
-                let $this = self;
-                $layer.messages.$fail($msg, err);
+                $layer.messages.$send($msg, $threshold, f)
             }
         }
     };
@@ -38,16 +19,16 @@ macro_rules! layer_writer {
 // Chunk and entity layers use the same six audience filters.
 macro_rules! impl_layer_writers {
     ($layer:ident, $($threshold:ident).+, $radius:ident) => {
-        layer_writer!($layer, w, w, w.$($threshold).+, send_global, fail_global, GlobalMsg::Packet);
-        layer_writer!(ExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_global, fail_global,
+        layer_writer!($layer, w, w, w.$($threshold).+, send_global_packets, GlobalMsg::Packet);
+        layer_writer!(ExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_global_packets,
             GlobalMsg::PacketExcept { except: w.except });
-        layer_writer!(ViewWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local, fail_local,
+        layer_writer!(ViewWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
             LocalMsg::PacketAt { pos: w.pos });
-        layer_writer!(ViewExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local, fail_local,
+        layer_writer!(ViewExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
             LocalMsg::PacketAtExcept { pos: w.pos, except: w.except });
-        layer_writer!(RadiusWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local, fail_local,
+        layer_writer!(RadiusWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
             LocalMsg::RadiusAt { center: w.center, radius_squared: w.$radius });
-        layer_writer!(RadiusExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local, fail_local,
+        layer_writer!(RadiusExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
             LocalMsg::RadiusAtExcept { center: w.center, radius_squared: w.$radius, except: w.except });
     };
 }

@@ -108,7 +108,7 @@ impl PacketIoWriter {
 
                 self.enc.append_bytes(&compressed);
 
-                let bytes = self.enc.take();
+                let bytes = self.enc.take()?;
 
                 self.writer.write_all(&bytes).await?;
                 self.writer.flush().await?;
@@ -125,7 +125,7 @@ impl PacketIoWriter {
                     .append_bytes(&varint_to_bytes(VarInt(packet_len as i32)));
                 self.enc.append_bytes(&varint_to_bytes(empty));
                 self.enc.append_bytes(&uncompressed_packet);
-                let bytes = self.enc.take();
+                let bytes = self.enc.take()?;
                 self.writer.write_all(&bytes).await?;
                 self.writer.flush().await?;
             }
@@ -139,7 +139,7 @@ impl PacketIoWriter {
         self.enc.append_bytes(&length);
         self.enc.append_bytes(&uncompressed_packet);
 
-        let bytes = self.enc.take();
+        let bytes = self.enc.take()?;
 
         self.writer.write_all(&bytes).await?;
 

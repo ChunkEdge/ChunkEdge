@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use chunkedge_server::client::{Client, Properties, Username};
 use chunkedge_server::keepalive::Ping;
 use chunkedge_server::layer::UpdateLayersPreClientSet;
-use chunkedge_server::protocol::encode::PacketWriter;
+use chunkedge_server::protocol::encode::{PacketBatch, PacketWriter};
 use chunkedge_server::protocol::packets::play::{
     PlayerInfoRemoveS2c, PlayerInfoUpdateS2c, TabListS2c, player_info_update_s2c as packet,
 };
@@ -50,8 +50,7 @@ impl Plugin for PlayerListPlugin {
 
 #[derive(Resource)]
 pub struct PlayerList {
-    cached_update_packets: Vec<u8>,
-    oversized: Option<chunkedge_server::protocol::encode::PacketTooLarge>,
+    cached_update_packets: PacketBatch,
     header: Text,
     footer: Text,
     changed_header_or_footer: bool,
@@ -63,8 +62,7 @@ pub struct PlayerList {
 impl PlayerList {
     fn new() -> Self {
         Self {
-            cached_update_packets: vec![],
-            oversized: None,
+            cached_update_packets: PacketBatch::default(),
             header: Text::default(),
             footer: Text::default(),
             changed_header_or_footer: false,
@@ -152,7 +150,6 @@ fn update_header_footer(player_list: ResMut<PlayerList>, server: Res<Server>) {
             footer: (&player_list.footer).into_cow_text_component(),
         });
 
-        player_list.oversized = w.oversized.or(player_list.oversized);
         player_list.changed_header_or_footer = false;
     }
 }
@@ -262,7 +259,6 @@ fn remove_despawned_entries(
                 uuids: Cow::Borrowed(&removed),
             });
 
-            player_list.oversized = w.oversized.or(player_list.oversized);
             removed.clear();
         }
     }
@@ -366,25 +362,19 @@ fn update_entries(
             entries: Cow::Borrowed(&[entry]),
         });
     }
-    player_list.oversized = writer.oversized.or(player_list.oversized);
 }
 
 fn write_player_list_changes(
     mut player_list: ResMut<PlayerList>,
     mut clients: Query<&mut Client, Without<Despawned>>,
 ) {
-    if player_list.oversized.is_some() || !player_list.cached_update_packets.is_empty() {
+    if !player_list.cached_update_packets.is_empty() {
         for mut client in &mut clients {
             if !client.is_added() {
-                if let Some(err) = player_list.oversized {
-                    client.on_packet_too_large(err);
-                } else {
-                    client.write_packet_bytes(&player_list.cached_update_packets);
-                }
+                client.write_packet_batch(player_list.cached_update_packets.as_bytes());
             }
         }
 
         player_list.cached_update_packets.clear();
-        player_list.oversized = None;
     }
 }

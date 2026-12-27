@@ -3,11 +3,10 @@ use std::collections::hash_map::Entry;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use chunkedge_binary::Encode;
 use chunkedge_entity::query::UpdateEntityQuery;
 use chunkedge_entity::{EntityId, EntityLayerId, OldEntityLayerId, OldPosition, Position};
 use chunkedge_protocol::encode::{PacketWriter, WritePacket};
-use chunkedge_protocol::{BlockPos, ChunkPos, CompressionThreshold, Packet};
+use chunkedge_protocol::{BlockPos, ChunkPos, CompressionThreshold};
 use chunkedge_server_common::{Despawned, Server};
 use rustc_hash::FxHashMap;
 

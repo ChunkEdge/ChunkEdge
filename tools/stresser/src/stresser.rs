@@ -63,7 +63,7 @@ pub async fn make_session(params: &SessionParams<'_>) -> anyhow::Result<()> {
         profile_id: Uuid::new_v4(),
     })?;
 
-    let write_buf = enc.take();
+    let write_buf = enc.take()?;
     conn.write_all(&write_buf).await?;
 
     let mut threshold = CompressionThreshold::DEFAULT;
@@ -91,11 +91,11 @@ pub async fn make_session(params: &SessionParams<'_>) -> anyhow::Result<()> {
                         enc.append_packet(&config::SelectKnownPacksC2s {
                             packs: Default::default(),
                         })?;
-                        conn.write_all(&enc.take()).await?;
+                        conn.write_all(&enc.take()?).await?;
                     }
                     config::FinishConfigurationS2c::ID => {
                         enc.append_packet(&config::FinishConfigurationC2s)?;
-                        conn.write_all(&enc.take()).await?;
+                        conn.write_all(&enc.take()?).await?;
                         break 'login;
                     }
                     _ => (),
@@ -121,7 +121,7 @@ pub async fn make_session(params: &SessionParams<'_>) -> anyhow::Result<()> {
                 KeyS2c::ID => bail!("encryption not implemented"),
                 _ => continue,
             };
-            conn.write_all(&enc.take()).await?;
+            conn.write_all(&enc.take()?).await?;
             if options.compression() {
                 dec.set_compression(threshold);
                 enc.set_compression(threshold);
@@ -138,7 +138,7 @@ pub async fn make_session(params: &SessionParams<'_>) -> anyhow::Result<()> {
                     allow_server_listings: true,
                     particle_mode: Default::default(),
                 })?;
-                conn.write_all(&enc.take()).await?;
+                conn.write_all(&enc.take()?).await?;
             }
         }
     }
@@ -153,7 +153,7 @@ pub async fn make_session(params: &SessionParams<'_>) -> anyhow::Result<()> {
                     enc.clear();
 
                     enc.append_packet(&KeepAliveC2s { id: packet.id })?;
-                    conn.write_all(&enc.take()).await?;
+                    conn.write_all(&enc.take()?).await?;
                 }
 
                 PlayerPositionS2c::ID => {
@@ -172,7 +172,7 @@ pub async fn make_session(params: &SessionParams<'_>) -> anyhow::Result<()> {
                         flags: MovementFlags::new().with_on_ground(true),
                     })?;
 
-                    conn.write_all(&enc.take()).await?;
+                    conn.write_all(&enc.take()?).await?;
                 }
                 _ => (),
             }

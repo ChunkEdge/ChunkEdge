@@ -1,5 +1,3 @@
-use std::io::Write;
-
 #[cfg(feature = "encryption")]
 use aes::cipher::KeyIvInit;
 use anyhow::ensure;
@@ -39,13 +37,46 @@ fn check_size<P: Packet>(size: usize, limit: usize) -> anyhow::Result<()> {
 #[cfg(feature = "encryption")]
 type Cipher = cfb8::Encryptor<aes::Aes128>;
 
+/// A sequence of framed packets. An unhandled size error invalidates the
+/// whole sequence, including any cached or broadcast copies.
+#[derive(Debug, Default, Clone)]
+pub struct PacketBatch {
+    buf: BytesMut,
+    error: Option<Box<PacketTooLarge>>,
+}
+
+pub type PacketBytes<'a> = Result<&'a [u8], PacketTooLarge>;
+
+impl PacketBatch {
+    pub fn as_bytes(&self) -> PacketBytes<'_> {
+        match &self.error {
+            Some(err) => Err(**err),
+            None => Ok(&self.buf),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.buf.is_empty() && self.error.is_none()
+    }
+
+    pub fn clear(&mut self) {
+        self.buf.clear();
+        self.error = None;
+    }
+
+    pub fn shrink_to_fit(&mut self) {
+        if self.buf.capacity() > self.buf.len() {
+            self.buf = BytesMut::from(self.buf.as_ref());
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct PacketEncoder {
-    buf: BytesMut,
+    batch: PacketBatch,
+    threshold: CompressionThreshold,
     #[cfg(feature = "compression")]
     compress_buf: Vec<u8>,
-    #[cfg(feature = "compression")]
-    threshold: CompressionThreshold,
     #[cfg(feature = "encryption")]
     cipher: Option<Cipher>,
 }
@@ -55,134 +86,42 @@ impl PacketEncoder {
         Self::default()
     }
 
-    #[inline]
     pub fn append_bytes(&mut self, bytes: &[u8]) {
-        self.buf.extend_from_slice(bytes)
+        self.batch.buf.extend_from_slice(bytes)
     }
 
-    pub fn prepend_packet<P>(&mut self, pkt: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        let start_len = self.buf.len();
+    pub fn prepend_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
+        let start = self.batch.buf.len();
         self.append_packet(pkt)?;
-
-        let end_len = self.buf.len();
-        let total_packet_len = end_len - start_len;
-
-        // 1) Move everything back by the length of the packet.
-        // 2) Move the packet to the new space at the front.
-        // 3) Truncate the old packet away.
-        self.buf.put_bytes(0, total_packet_len);
-        self.buf.copy_within(..end_len, total_packet_len);
-        self.buf.copy_within(total_packet_len + start_len.., 0);
-        self.buf.truncate(end_len);
-
+        self.batch.buf.rotate_left(start);
         Ok(())
+    }
+
+    pub fn write_packet_front<P: Packet + Encode>(&mut self, pkt: &P) {
+        let start = self.batch.buf.len();
+        self.write_packet(pkt);
+        self.batch.buf.rotate_left(start);
     }
 
     /// Appends a complete frame. On failure the previous contents are preserved.
     pub fn append_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
-        let start = self.buf.len();
-        let result = self.encode_packet(pkt);
-        if result.is_err() {
-            self.buf.truncate(start);
-        }
-        result
+        self.write_packet_fallible(pkt)
     }
 
-    #[allow(clippy::needless_borrows_for_generic_args)]
-    fn encode_packet<P>(&mut self, pkt: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        let start_len = self.buf.len();
-
-        pkt.encode_with_id((&mut self.buf).writer())?;
-
-        let data_len = self.buf.len() - start_len;
-
-        #[cfg(feature = "compression")]
-        if self.threshold.0 >= 0 {
-            use std::io::Read;
-
-            use flate2::Compression;
-            use flate2::bufread::ZlibEncoder;
-
-            if data_len >= self.threshold.0 as usize {
-                check_size::<P>(data_len, MAX_UNCOMPRESSED_SIZE)?;
-                let mut z = ZlibEncoder::new(&self.buf[start_len..], Compression::new(4));
-
-                self.compress_buf.clear();
-
-                let data_len_size = VarInt(data_len as i32).written_size();
-
-                let packet_len = data_len_size + z.read_to_end(&mut self.compress_buf)?;
-
-                check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
-
-                drop(z);
-
-                self.buf.truncate(start_len);
-
-                let mut writer = (&mut self.buf).writer();
-
-                VarInt(packet_len as i32).encode(&mut writer)?;
-                VarInt(data_len as i32).encode(&mut writer)?;
-                self.buf.extend_from_slice(&self.compress_buf);
-            } else {
-                let data_len_size = 1;
-                let packet_len = data_len_size + data_len;
-
-                check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
-
-                let packet_len_size = VarInt(packet_len as i32).written_size();
-
-                let data_prefix_len = packet_len_size + data_len_size;
-
-                self.buf.put_bytes(0, data_prefix_len);
-                self.buf
-                    .copy_within(start_len..start_len + data_len, start_len + data_prefix_len);
-
-                let mut front = &mut self.buf[start_len..];
-
-                VarInt(packet_len as i32).encode(&mut front)?;
-                // Zero for no compression on this packet.
-                VarInt(0).encode(front)?;
-            }
-
-            return Ok(());
-        }
-
-        let packet_len = data_len;
-
-        check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
-
-        let packet_len_size = VarInt(packet_len as i32).written_size();
-
-        self.buf.put_bytes(0, packet_len_size);
-        self.buf
-            .copy_within(start_len..start_len + data_len, start_len + packet_len_size);
-
-        let front = &mut self.buf[start_len..];
-        VarInt(packet_len as i32).encode(front)?;
-
-        Ok(())
-    }
-
-    /// Takes all the packets written so far and encrypts them if encryption is
-    /// enabled.
-    pub fn take(&mut self) -> BytesMut {
+    /// Takes and optionally encrypts the buffered frames. Failed batches
+    /// stay invalid until explicitly cleared.
+    pub fn take(&mut self) -> Result<BytesMut, PacketTooLarge> {
+        self.batch.as_bytes()?;
         #[cfg(feature = "encryption")]
         if let Some(cipher) = &mut self.cipher {
-            cipher.encrypt(&mut self.buf);
+            cipher.encrypt(&mut self.batch.buf);
         }
 
-        self.buf.split()
+        Ok(self.batch.buf.split())
     }
 
     pub fn clear(&mut self) {
-        self.buf.clear();
+        self.batch.clear();
     }
 
     #[cfg(feature = "compression")]
@@ -207,222 +146,139 @@ impl PacketEncoder {
 
 /// Types that can have packets written to them.
 pub trait WritePacket {
-    /// Logs encoding errors and reports oversized packets to the destination.
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R;
+
+    /// An oversized packet invalidates the batch for every recipient.
     fn write_packet<P: Packet + Encode>(&mut self, packet: &P) {
-        if let Err(err) = self.write_packet_fallible(packet) {
-            warn!("Failed to write packet '{}': {err:#}", P::NAME);
-            if let Some(size) = err.downcast_ref::<PacketTooLarge>() {
-                self.on_packet_too_large(*size);
+        self.with_writer(|writer| {
+            if let Err(err) = writer.append(packet) {
+                warn!("Failed to write packet '{}': {err:#}", P::NAME);
+                if let Some(size) = err.downcast_ref::<PacketTooLarge>() {
+                    writer.batch.error = Some(Box::new(*size));
+                }
             }
-        }
+        });
     }
 
-    /// Called when an oversized packet cannot be handled by the caller.
-    /// Explicitly fallible writes leave recovery to the caller.
-    fn on_packet_too_large(&mut self, _err: PacketTooLarge) {}
-
-    /// Writes a packet to this object. The result of encoding the packet is
-    /// returned.
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode;
-
-    /// Copies raw packet data directly into this object. Don't use this unless
-    /// you know what you're doing.
-    fn write_packet_bytes(&mut self, bytes: &[u8]);
-}
-
-impl<W: WritePacket> WritePacket for &mut W {
-    fn on_packet_too_large(&mut self, err: PacketTooLarge) {
-        (**self).on_packet_too_large(err);
+    /// On failure the caller can recover without invalidating the batch.
+    fn write_packet_fallible<P: Packet + Encode>(&mut self, packet: &P) -> anyhow::Result<()> {
+        self.with_writer(|writer| writer.append(packet))
     }
 
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        (*self).write_packet_fallible(packet)
+    /// Copies complete frames or propagates their failure.
+    fn write_packet_batch(&mut self, packets: PacketBytes<'_>) {
+        self.with_writer(|writer| match packets {
+            Ok(bytes) => writer.batch.buf.extend_from_slice(bytes),
+            Err(err) => writer.batch.error = Some(Box::new(err)),
+        });
     }
 
     fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        (*self).write_packet_bytes(bytes)
+        self.write_packet_batch(Ok(bytes));
+    }
+}
+
+impl<W: WritePacket> WritePacket for &mut W {
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        (**self).with_writer(f)
     }
 }
 
 impl<T: WritePacket> WritePacket for bevy_ecs::world::Mut<'_, T> {
-    fn on_packet_too_large(&mut self, err: PacketTooLarge) {
-        self.as_mut().on_packet_too_large(err);
-    }
-
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.as_mut().write_packet_fallible(packet)
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.as_mut().write_packet_bytes(bytes)
-    }
-}
-
-/// An implementor of [`WritePacket`] backed by a `Vec` mutable reference.
-///
-/// Packets are written by appending to the contained vec. If an error occurs
-/// while writing, the written bytes are truncated away.
-#[derive(Debug)]
-pub struct PacketWriter<'a> {
-    pub buf: &'a mut Vec<u8>,
-    pub threshold: CompressionThreshold,
-    /// A failed non-fallible write invalidates this batch for its recipients.
-    pub oversized: Option<PacketTooLarge>,
-}
-
-impl<'a> PacketWriter<'a> {
-    pub fn new(buf: &'a mut Vec<u8>, threshold: CompressionThreshold) -> Self {
-        Self {
-            buf,
-            threshold,
-            oversized: None,
-        }
-    }
-}
-
-impl WritePacket for PacketWriter<'_> {
-    fn on_packet_too_large(&mut self, err: PacketTooLarge) {
-        self.oversized = Some(err);
-    }
-    #[cfg_attr(not(feature = "compression"), track_caller)]
-    fn write_packet_fallible<P>(&mut self, pkt: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        let start = self.buf.len();
-
-        let res;
-
-        if self.threshold.0 >= 0 {
-            #[cfg(feature = "compression")]
-            {
-                res = encode_packet_compressed(self.buf, pkt, self.threshold.0 as u32);
-            }
-
-            #[cfg(not(feature = "compression"))]
-            {
-                panic!("\"compression\" feature must be enabled to write compressed packets");
-            }
-        } else {
-            res = encode_packet(self.buf, pkt)
-        };
-
-        if res.is_err() {
-            self.buf.truncate(start);
-        }
-
-        res
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        if let Err(e) = self.buf.write_all(bytes) {
-            warn!("failed to write packet bytes: {e:#}");
-        }
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.as_mut().with_writer(f)
     }
 }
 
 impl WritePacket for PacketEncoder {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.append_packet(packet)
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.append_bytes(bytes)
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        f(&mut PacketWriter {
+            batch: &mut self.batch,
+            threshold: self.threshold,
+            #[cfg(feature = "compression")]
+            scratch: Some(&mut self.compress_buf),
+        })
     }
 }
 
-fn encode_packet<P>(buf: &mut Vec<u8>, pkt: &P) -> anyhow::Result<()>
-where
-    P: Packet + Encode,
-{
-    let start_len = buf.len();
-
-    pkt.encode_with_id(&mut *buf)?;
-
-    let packet_len = buf.len() - start_len;
-
-    check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
-
-    let packet_len_size = VarInt(packet_len as i32).written_size();
-
-    buf.put_bytes(0, packet_len_size);
-    buf.copy_within(
-        start_len..start_len + packet_len,
-        start_len + packet_len_size,
-    );
-
-    let front = &mut buf[start_len..];
-    VarInt(packet_len as i32).encode(front)?;
-
-    Ok(())
+#[derive(Debug)]
+pub struct PacketWriter<'a> {
+    batch: &'a mut PacketBatch,
+    threshold: CompressionThreshold,
+    #[cfg(feature = "compression")]
+    scratch: Option<&'a mut Vec<u8>>,
 }
 
-#[cfg(feature = "compression")]
-#[allow(clippy::needless_borrows_for_generic_args)]
-fn encode_packet_compressed<P>(buf: &mut Vec<u8>, pkt: &P, threshold: u32) -> anyhow::Result<()>
-where
-    P: Packet + Encode,
-{
-    use std::io::Read;
+impl WritePacket for PacketWriter<'_> {
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        f(self)
+    }
+}
 
-    use flate2::Compression;
-    use flate2::bufread::ZlibEncoder;
-
-    let start_len = buf.len();
-
-    pkt.encode_with_id(&mut *buf)?;
-
-    let data_len = buf.len() - start_len;
-
-    if data_len >= threshold as usize {
-        check_size::<P>(data_len, MAX_UNCOMPRESSED_SIZE)?;
-        let mut z = ZlibEncoder::new(&buf[start_len..], Compression::new(4));
-
-        let mut scratch = vec![];
-
-        let packet_len = VarInt(data_len as i32).written_size() + z.read_to_end(&mut scratch)?;
-
-        check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
-
-        drop(z);
-
-        buf.truncate(start_len);
-
-        VarInt(packet_len as i32).encode(&mut *buf)?;
-        VarInt(data_len as i32).encode(&mut *buf)?;
-        buf.extend_from_slice(&scratch);
-    } else {
-        let data_len_size = 1;
-        let packet_len = data_len_size + data_len;
-
-        check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
-
-        let packet_len_size = VarInt(packet_len as i32).written_size();
-
-        let data_prefix_len = packet_len_size + data_len_size;
-
-        buf.put_bytes(0, data_prefix_len);
-        buf.copy_within(start_len..start_len + data_len, start_len + data_prefix_len);
-
-        let mut front = &mut buf[start_len..];
-
-        VarInt(packet_len as i32).encode(&mut front)?;
-        // Zero for no compression on this packet.
-        VarInt(0).encode(front)?;
+impl<'a> PacketWriter<'a> {
+    pub fn new(batch: &'a mut PacketBatch, threshold: CompressionThreshold) -> Self {
+        #[cfg(not(feature = "compression"))]
+        assert!(threshold.0 < 0, "compression feature must be enabled");
+        Self {
+            batch,
+            threshold,
+            #[cfg(feature = "compression")]
+            scratch: None,
+        }
     }
 
-    Ok(())
+    fn append<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
+        let start = self.batch.buf.len();
+        let result = self.encode_packet(pkt);
+        if result.is_err() {
+            self.batch.buf.truncate(start);
+        }
+        result
+    }
+
+    fn encode_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
+        let buf = &mut self.batch.buf;
+        let start = buf.len();
+        pkt.encode_with_id((&mut *buf).writer())?;
+        let len = buf.len() - start;
+        let compression = self.threshold.0 >= 0;
+
+        #[cfg(feature = "compression")]
+        if compression && len >= self.threshold.0 as usize {
+            use flate2::{Compression, bufread::ZlibEncoder};
+            use std::io::Read;
+
+            check_size::<P>(len, MAX_UNCOMPRESSED_SIZE)?;
+            let mut tmp = Vec::new();
+            let scratch = self.scratch.as_deref_mut().unwrap_or(&mut tmp);
+            scratch.clear();
+            let mut z = ZlibEncoder::new(&buf[start..], Compression::new(4));
+            let size = VarInt(len as i32);
+            let packet_len = size.written_size() + z.read_to_end(scratch)?;
+            check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+
+            buf.truncate(start);
+            let mut writer = (&mut *buf).writer();
+            VarInt(packet_len as i32).encode(&mut writer)?;
+            size.encode(&mut writer)?;
+            buf.extend_from_slice(scratch);
+            return Ok(());
+        }
+
+        // Below the compression threshold the extra data length is zero.
+        let extra = usize::from(compression);
+        check_size::<P>(len + extra, MAX_PACKET_SIZE as usize)?;
+        let size = VarInt((len + extra) as i32);
+        let prefix = size.written_size() + extra;
+        buf.put_bytes(0, prefix);
+        buf.copy_within(start..start + len, start + prefix);
+        let mut front = &mut buf[start..];
+        size.encode(&mut front)?;
+        if compression {
+            VarInt(0).encode(front)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -442,8 +298,8 @@ mod tests {
         #[cfg(feature = "compression")]
         enc.set_compression(threshold);
         enc.append_packet(&valid).unwrap();
-        let original = enc.buf.clone();
-        let mut buf = original.to_vec();
+        let original = enc.batch.buf.clone();
+        let mut buf = enc.batch.clone();
         let mut writer = PacketWriter::new(&mut buf, threshold);
         for err in [
             enc.append_packet(&packet).unwrap_err(),
@@ -455,8 +311,8 @@ mod tests {
             assert_eq!(size.limit, limit);
             assert!(size.size > limit);
         }
-        assert_eq!(enc.take(), original);
-        assert_eq!(buf, original);
+        assert_eq!(enc.take().unwrap(), original);
+        assert_eq!(buf.as_bytes().unwrap(), original);
     }
 
     #[test]
@@ -481,7 +337,7 @@ mod tests {
             tracked_values: RawBytes(&data),
         };
         encoder.append_packet(&packet).unwrap();
-        decoder.queue_bytes(encoder.take());
+        decoder.queue_bytes(encoder.take().unwrap());
         let frame = decoder.try_next_packet().unwrap().unwrap();
         assert_eq!(
             frame.decode::<SetEntityDataS2c>().unwrap().tracked_values.0,
@@ -534,6 +390,6 @@ mod tests {
             (size.packet, size.size, size.limit),
             (HelloC2s::NAME, 17, 16)
         );
-        assert!(encoder.take().is_empty());
+        assert!(encoder.take().unwrap().is_empty());
     }
 }

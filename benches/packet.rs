@@ -3,7 +3,7 @@ use std::hint::black_box;
 
 use chunkedge::prelude::*;
 use chunkedge::protocol::decode::PacketDecoder;
-use chunkedge::protocol::encode::{PacketEncoder, PacketWriter, WritePacket};
+use chunkedge::protocol::encode::{PacketBatch, PacketEncoder, PacketWriter, WritePacket};
 use chunkedge::protocol::packets::play::level_chunk_with_light_s2c::{HeightMap, HeightMapKind};
 use chunkedge::protocol::packets::play::{AddEntityS2c, LevelChunkWithLightS2c, TabListS2c};
 use chunkedge::protocol::{ByteAngle, FixedArray, IntoTextComponent, VarInt, VariableBitSet};
@@ -157,13 +157,13 @@ fn decode_chunk_data(bencher: Bencher) {
     let (_, chunk_data_packet, _, _) = setup();
 
     let mut decoder = PacketDecoder::new();
-    let mut packet_buf = vec![];
+    let mut packet_buf = PacketBatch::default();
 
     PacketWriter::new(&mut packet_buf, CompressionThreshold(-1)).write_packet(&chunk_data_packet);
     bencher.bench_local(|| {
         let decoder = black_box(&mut decoder);
 
-        decoder.queue_slice(&packet_buf);
+        decoder.queue_slice(packet_buf.as_bytes().unwrap());
         decoder
             .try_next_packet()
             .unwrap()
@@ -180,14 +180,14 @@ fn decode_player_list_header(bencher: Bencher) {
     let (_, _, player_list_header_packet, _) = setup();
 
     let mut decoder = PacketDecoder::new();
-    let mut packet_buf = vec![];
+    let mut packet_buf = PacketBatch::default();
 
     PacketWriter::new(&mut packet_buf, CompressionThreshold(-1))
         .write_packet(&player_list_header_packet);
     bencher.bench_local(move || {
         let decoder = black_box(&mut decoder);
 
-        decoder.queue_slice(&packet_buf);
+        decoder.queue_slice(packet_buf.as_bytes().unwrap());
         decoder
             .try_next_packet()
             .unwrap()
@@ -204,13 +204,13 @@ fn decode_entity_spawn(bencher: Bencher) {
     let (_, _, _, spawn_entity_packet) = setup();
 
     let mut decoder = PacketDecoder::new();
-    let mut packet_buf = vec![];
+    let mut packet_buf = PacketBatch::default();
 
     PacketWriter::new(&mut packet_buf, CompressionThreshold(-1)).write_packet(&spawn_entity_packet);
     bencher.bench_local(|| {
         let decoder = black_box(&mut decoder);
 
-        decoder.queue_slice(&packet_buf);
+        decoder.queue_slice(packet_buf.as_bytes().unwrap());
         decoder
             .try_next_packet()
             .unwrap()
@@ -227,7 +227,7 @@ fn decode_chunk_data_compressed(bencher: Bencher) {
     let (_, chunk_data_packet, _, _) = setup();
 
     let mut decoder = PacketDecoder::new();
-    let mut packet_buf = vec![];
+    let mut packet_buf = PacketBatch::default();
 
     decoder.set_compression(256.into());
 
@@ -236,7 +236,7 @@ fn decode_chunk_data_compressed(bencher: Bencher) {
     bencher.bench_local(|| {
         let decoder = black_box(&mut decoder);
 
-        decoder.queue_slice(&packet_buf);
+        decoder.queue_slice(packet_buf.as_bytes().unwrap());
         decoder
             .try_next_packet()
             .unwrap()
@@ -253,7 +253,7 @@ fn decode_player_list_header_compressed(bencher: Bencher) {
     let (_, _, player_list_header_packet, _) = setup();
 
     let mut decoder = PacketDecoder::new();
-    let mut packet_buf = vec![];
+    let mut packet_buf = PacketBatch::default();
 
     decoder.set_compression(256.into());
 
@@ -262,7 +262,7 @@ fn decode_player_list_header_compressed(bencher: Bencher) {
     bencher.bench_local(|| {
         let decoder = black_box(&mut decoder);
 
-        decoder.queue_slice(&packet_buf);
+        decoder.queue_slice(packet_buf.as_bytes().unwrap());
         decoder
             .try_next_packet()
             .unwrap()
@@ -279,7 +279,7 @@ fn decode_spawn_data_compressed(bencher: Bencher) {
     let (_, _, _, spawn_entity_packet) = setup();
 
     let mut decoder = PacketDecoder::new();
-    let mut packet_buf = vec![];
+    let mut packet_buf = PacketBatch::default();
 
     decoder.set_compression(256.into());
     PacketWriter::new(&mut packet_buf, 256.into()).write_packet(&spawn_entity_packet);
@@ -287,7 +287,7 @@ fn decode_spawn_data_compressed(bencher: Bencher) {
     bencher.bench_local(|| {
         let decoder = black_box(&mut decoder);
 
-        decoder.queue_slice(&packet_buf);
+        decoder.queue_slice(packet_buf.as_bytes().unwrap());
         decoder
             .try_next_packet()
             .unwrap()

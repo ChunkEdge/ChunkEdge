@@ -11,7 +11,6 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::Command;
 use byteorder::{NativeEndian, ReadBytesExt};
 use bytes::{Bytes, BytesMut};
-use chunkedge_binary::Encode;
 use chunkedge_entity::attributes::{EntityAttributes, TrackedEntityAttributes};
 use chunkedge_entity::avatar::{PlayerMainHand as TrackedMainArm, PlayerModeCustomisation};
 use chunkedge_entity::living::Health;
@@ -23,7 +22,7 @@ use chunkedge_entity::{
 };
 use chunkedge_entity::{HumanoidArm, query::EntityInitQuery};
 use chunkedge_math::{DVec3, Vec3};
-use chunkedge_protocol::encode::{PacketEncoder, PacketTooLarge, WritePacket};
+use chunkedge_protocol::encode::{PacketEncoder, PacketWriter, WritePacket};
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::chunks_biomes_s2c::ChunkBiome;
 use chunkedge_protocol::packets::play::client_information_c2s::{
@@ -40,7 +39,7 @@ use chunkedge_protocol::packets::play::{
 use chunkedge_protocol::profile::Property;
 use chunkedge_protocol::sound::{Sound, SoundCategory, SoundDirect, SoundId};
 use chunkedge_protocol::text::{IntoText, Text};
-use chunkedge_protocol::{BlockPos, ChunkPos, GameMode, IntoTextComponent, Packet, VarInt};
+use chunkedge_protocol::{BlockPos, ChunkPos, GameMode, IntoTextComponent, VarInt};
 use chunkedge_registry::{RegistrySet, TagsRegistry};
 use chunkedge_server_common::{Despawned, UniqueId};
 use derive_more::{Deref, DerefMut, From, Into};
@@ -165,7 +164,6 @@ impl ClientBundle {
             client: Client {
                 conn: args.conn,
                 enc: args.enc,
-                oversized: None,
                 entity_id,
                 online_mode: args.online_mode,
                 viewed_chunks: HashMap::new(),
@@ -261,7 +259,6 @@ pub struct Client {
     viewed_chunks: HashMap<(Entity, ChunkPos), Arc<()>>,
     pub(crate) online_mode: bool,
     pub(crate) enc: PacketEncoder,
-    oversized: Option<PacketTooLarge>,
     /// Copy of the client's [`EntityId`] component, allocated at construction, so
     /// methods on `Client` can address packets to the client's own entity.
     pub(crate) entity_id: EntityId,
@@ -308,19 +305,8 @@ impl Drop for Client {
 /// Writes packets into this client's packet buffer. The buffer is flushed at
 /// the end of the tick.
 impl WritePacket for Client {
-    fn on_packet_too_large(&mut self, err: PacketTooLarge) {
-        self.oversized = Some(err);
-    }
-
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.enc.write_packet_fallible(packet)
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.enc.write_packet_bytes(bytes)
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.enc.with_writer(f)
     }
 }
 
@@ -343,10 +329,7 @@ impl Client {
     /// an error if the connection failed, its pending-output limit was exceeded,
     /// or an oversized packet prevented the client from staying in sync.
     pub fn flush_packets(&mut self) -> anyhow::Result<()> {
-        if let Some(err) = self.oversized {
-            return Err(err.into());
-        }
-        self.conn.try_send(self.enc.take())
+        self.conn.try_send(self.enc.take()?)
     }
 
     /// Kills the client and shows `message` on the death screen. If an entity
@@ -734,17 +717,16 @@ fn handle_layer_messages(
             // Chunk layer messages
             if let Ok(chunk_layer) = chunk_layers.get(old_visible_chunk_layer.get()) {
                 let messages = chunk_layer.messages();
-                let bytes = messages.bytes();
 
                 // Global messages
-                for (msg, range) in messages.iter_global() {
+                for (msg, payload) in messages.iter_global() {
                     match msg {
                         crate::layer::chunk::GlobalMsg::Packet => {
-                            messages.write_global(msg, range, &mut *client);
+                            client.write_packet_batch(payload);
                         }
                         crate::layer::chunk::GlobalMsg::PacketExcept { except } => {
                             if self_entity != except {
-                                messages.write_global(msg, range, &mut *client);
+                                client.write_packet_batch(payload);
                             }
                         }
                     }
@@ -753,13 +735,13 @@ fn handle_layer_messages(
                 let mut chunk_biome_buf = vec![];
 
                 // Local messages
-                messages.query_local(old_view, |msg, range| match msg {
+                messages.query_local(old_view, |msg, payload| match msg {
                     crate::layer::chunk::LocalMsg::PacketAt { .. } => {
-                        messages.write_local(msg, range, &mut *client);
+                        client.write_packet_batch(payload);
                     }
                     crate::layer::chunk::LocalMsg::PacketAtExcept { except, .. } => {
                         if self_entity != except {
-                            messages.write_local(msg, range, &mut *client);
+                            client.write_packet_batch(payload);
                         }
                     }
                     crate::layer::chunk::LocalMsg::RadiusAt {
@@ -767,7 +749,7 @@ fn handle_layer_messages(
                         radius_squared,
                     } => {
                         if in_radius(block_pos, center, radius_squared) {
-                            messages.write_local(msg, range, &mut *client);
+                            client.write_packet_batch(payload);
                         }
                     }
                     crate::layer::chunk::LocalMsg::RadiusAtExcept {
@@ -776,17 +758,17 @@ fn handle_layer_messages(
                         except,
                     } => {
                         if self_entity != except && in_radius(block_pos, center, radius_squared) {
-                            messages.write_local(msg, range, &mut *client);
+                            client.write_packet_batch(payload);
                         }
                     }
                     crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
                         chunk_biome_buf.push(ChunkBiome {
                             pos,
-                            data: (&bytes[range]).into(),
+                            data: (payload.expect("non-packet message")).into(),
                         });
                     }
                     crate::layer::chunk::LocalMsg::ChangeChunkState { pos } => {
-                        match &bytes[range] {
+                        match payload.expect("non-packet message") {
                             [ChunkLayer::LOAD, .., ChunkLayer::UNLOAD] => {
                                 // Chunk is being loaded and unloaded on the
                                 // same tick, so there's no need to do anything.
@@ -825,17 +807,16 @@ fn handle_layer_messages(
             for &layer_id in &old_visible_entity_layers.0 {
                 if let Ok(layer) = entity_layers.get(layer_id) {
                     let messages = layer.messages();
-                    let bytes = messages.bytes();
 
                     // Global messages
-                    for (msg, range) in messages.iter_global() {
+                    for (msg, payload) in messages.iter_global() {
                         match msg {
                             crate::layer::entity::GlobalMsg::Packet => {
-                                messages.write_global(msg, range, &mut *client);
+                                client.write_packet_batch(payload);
                             }
                             crate::layer::entity::GlobalMsg::PacketExcept { except } => {
                                 if self_entity != except {
-                                    messages.write_global(msg, range, &mut *client);
+                                    client.write_packet_batch(payload);
                                 }
                             }
                             crate::layer::entity::GlobalMsg::DespawnLayer => {
@@ -848,10 +829,10 @@ fn handle_layer_messages(
                     }
 
                     // Local messages
-                    messages.query_local(old_view, |msg, range| match msg {
+                    messages.query_local(old_view, |msg, payload| match msg {
                         crate::layer::entity::LocalMsg::DespawnEntity { dest_layer, .. } => {
                             if !old_visible_entity_layers.0.contains(&dest_layer) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload.expect("non-packet message");
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -865,7 +846,7 @@ fn handle_layer_messages(
                             ..
                         } => {
                             if !old_view.contains(dest_pos) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload.expect("non-packet message");
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -876,7 +857,7 @@ fn handle_layer_messages(
                         }
                         crate::layer::entity::LocalMsg::SpawnEntity { src_layer, .. } => {
                             if !old_visible_entity_layers.0.contains(&src_layer) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload.expect("non-packet message");
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -898,7 +879,7 @@ fn handle_layer_messages(
                             src_pos, ..
                         } => {
                             if !old_view.contains(src_pos) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload.expect("non-packet message");
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -917,11 +898,11 @@ fn handle_layer_messages(
                             }
                         }
                         crate::layer::entity::LocalMsg::PacketAt { .. } => {
-                            messages.write_local(msg, range, &mut *client);
+                            client.write_packet_batch(payload);
                         }
                         crate::layer::entity::LocalMsg::PacketAtExcept { except, .. } => {
                             if self_entity != except {
-                                messages.write_local(msg, range, &mut *client);
+                                client.write_packet_batch(payload);
                             }
                         }
                         crate::layer::entity::LocalMsg::RadiusAt {
@@ -929,7 +910,7 @@ fn handle_layer_messages(
                             radius_squared,
                         } => {
                             if in_radius(block_pos, center, radius_squared) {
-                                messages.write_local(msg, range, &mut *client);
+                                client.write_packet_batch(payload);
                             }
                         }
                         crate::layer::entity::LocalMsg::RadiusAtExcept {
@@ -939,7 +920,7 @@ fn handle_layer_messages(
                         } => {
                             if self_entity != except && in_radius(block_pos, center, radius_squared)
                             {
-                                messages.write_local(msg, range, &mut *client);
+                                client.write_packet_batch(payload);
                             }
                         }
                     });

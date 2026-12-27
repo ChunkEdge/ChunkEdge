@@ -302,13 +302,13 @@ mod tests {
         #[cfg(feature = "compression")]
         enc.set_compression(0.into());
         enc.append_packet(&TestPacket::new("second")).unwrap();
-        buf.unsplit(enc.take());
+        buf.unsplit(enc.take().unwrap());
         #[cfg(feature = "encryption")]
         enc.enable_encryption(&CRYPT_KEY, &[1; 16]);
         enc.append_packet(&TestPacket::new("third")).unwrap();
         enc.prepend_packet(&TestPacket::new("fourth")).unwrap();
 
-        buf.unsplit(enc.take());
+        buf.unsplit(enc.take().unwrap());
 
         let mut dec = PacketDecoder::new();
 

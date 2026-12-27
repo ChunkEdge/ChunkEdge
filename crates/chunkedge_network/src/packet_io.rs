@@ -56,7 +56,7 @@ impl PacketIo {
     }
 
     async fn flush(&mut self) -> anyhow::Result<()> {
-        let bytes = self.enc.take();
+        let bytes = self.enc.take()?;
         self.stream.write_all(&bytes).await?;
         Ok(())
     }

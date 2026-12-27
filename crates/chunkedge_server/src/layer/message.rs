@@ -1,13 +1,13 @@
 use core::fmt;
-use std::collections::BTreeMap;
-use std::convert::Infallible;
 use std::ops::Range;
 
-use chunkedge_protocol::encode::{PacketTooLarge, PacketWriter, WritePacket};
+use chunkedge_protocol::encode::{PacketBatch, PacketBytes, PacketTooLarge, PacketWriter};
 use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
+
+type Span = Result<Range<u32>, Box<PacketTooLarge>>;
 
 /// A message buffer of global messages (`G`) and local messages (`L`) meant for
 /// consumption by clients. Local messages are those that have some spatial
@@ -30,11 +30,10 @@ use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 ///   of this chunk position these packet bytes". If two of these messages have
 ///   the same chunk position, then they can just be combined together.
 pub struct Messages<G, L> {
-    failed_global: BTreeMap<G, PacketTooLarge>,
-    global: Vec<(G, Range<u32>)>,
-    failed_local: BTreeMap<L, PacketTooLarge>,
-    local: Vec<(L, Range<u32>)>,
+    global: Vec<(G, Span)>,
+    local: Vec<(L, Span)>,
     bvh: ChunkBvh<MessagePair<L>>,
+    scratch: PacketBatch,
     staging: Vec<u8>,
     ready: Vec<u8>,
     is_ready: bool,
@@ -49,117 +48,68 @@ where
         Self::default()
     }
 
-    /// Adds a global message to this message buffer.
-    pub(crate) fn send_global<E>(
-        &mut self,
-        msg: G,
-        f: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
-    ) -> Result<(), E> {
-        debug_assert!(!self.is_ready);
-
-        let start = self.staging.len();
-        f(&mut self.staging)?;
-        let end = self.staging.len();
-
-        if let Some((m, range)) = self.global.last_mut()
-            && msg == *m
-            && range.end as usize == start
-        {
-            // Global and local messages share staging, so we only merge adjacent bytes.
-            range.end = end as u32;
-            return Ok(());
-        }
-
-        self.global.push((msg, start as u32..end as u32));
-
-        Ok(())
-    }
-
-    /// Adds a local message to this message buffer.
-    pub(crate) fn send_local<E>(
-        &mut self,
-        msg: L,
-        f: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
-    ) -> Result<(), E> {
-        debug_assert!(!self.is_ready);
-
-        let start = self.staging.len();
-        f(&mut self.staging)?;
-        let end = self.staging.len();
-
-        if let Some((m, range)) = self.local.last_mut()
-            && msg == *m
-            && range.end as usize == start
-        {
-            // Global and local messages share staging, so we only merge adjacent bytes.
-            range.end = end as u32;
-            return Ok(());
-        }
-
-        self.local.push((msg, start as u32..end as u32));
-
-        Ok(())
-    }
-
-    /// Like [`Self::send_global`] but writing bytes cannot fail.
     pub(crate) fn send_global_infallible(&mut self, msg: G, f: impl FnOnce(&mut Vec<u8>)) {
-        let _ = self.send_global::<Infallible>(msg, |b| {
-            f(b);
-            Ok(())
-        });
+        debug_assert!(!self.is_ready);
+        let start = self.staging.len();
+        f(&mut self.staging);
+        push(
+            &mut self.global,
+            msg,
+            Ok(start as u32..self.staging.len() as u32),
+        );
     }
 
-    /// Like [`Self::send_local`] but writing bytes cannot fail.
     pub(crate) fn send_local_infallible(&mut self, msg: L, f: impl FnOnce(&mut Vec<u8>)) {
-        let _ = self.send_local::<Infallible>(msg, |b| {
-            f(b);
-            Ok(())
-        });
+        debug_assert!(!self.is_ready);
+        let start = self.staging.len();
+        f(&mut self.staging);
+        push(
+            &mut self.local,
+            msg,
+            Ok(start as u32..self.staging.len() as u32),
+        );
     }
 
-    pub(super) fn send_local_packets(
+    pub(super) fn send_local_packets<R>(
         &mut self,
         msg: L,
         threshold: CompressionThreshold,
-        f: impl FnOnce(&mut PacketWriter),
-    ) {
-        let mut oversized = None;
-        self.send_local_infallible(msg.clone(), |buf| {
-            let mut writer = PacketWriter::new(buf, threshold);
-            f(&mut writer);
-            oversized = writer.oversized;
-        });
-        if let Some(err) = oversized {
-            self.failed_local.insert(msg, err);
-        }
+        f: impl FnOnce(&mut PacketWriter) -> R,
+    ) -> R {
+        let (result, span) = self.stage_packets(threshold, f);
+        push(&mut self.local, msg, span);
+        result
     }
 
-    pub(super) fn fail_local(&mut self, msg: L, err: PacketTooLarge) {
-        // Queue the route even if no valid packet used it this tick.
-        self.send_local_infallible(msg.clone(), |_| {});
-        self.failed_local.insert(msg, err);
+    pub(super) fn send_global_packets<R>(
+        &mut self,
+        msg: G,
+        threshold: CompressionThreshold,
+        f: impl FnOnce(&mut PacketWriter) -> R,
+    ) -> R {
+        let (result, span) = self.stage_packets(threshold, f);
+        push(&mut self.global, msg, span);
+        result
     }
 
-    pub(crate) fn write_local(&self, msg: L, range: Range<usize>, client: &mut impl WritePacket) {
-        if let Some(err) = self.failed_local.get(&msg) {
-            client.on_packet_too_large(*err);
-        } else {
-            client.write_packet_bytes(&self.ready[range]);
-        }
-    }
-
-    pub(super) fn fail_global(&mut self, msg: G, err: PacketTooLarge) {
-        // Queue the route even if no valid packet used it this tick.
-        self.send_global_infallible(msg.clone(), |_| {});
-        self.failed_global.insert(msg, err);
-    }
-
-    pub(crate) fn write_global(&self, msg: G, range: Range<usize>, client: &mut impl WritePacket) {
-        if let Some(err) = self.failed_global.get(&msg) {
-            client.on_packet_too_large(*err);
-        } else {
-            client.write_packet_bytes(&self.ready[range]);
-        }
+    fn stage_packets<R>(
+        &mut self,
+        threshold: CompressionThreshold,
+        f: impl FnOnce(&mut PacketWriter) -> R,
+    ) -> (R, Span) {
+        debug_assert!(!self.is_ready);
+        self.scratch.clear();
+        let result = f(&mut PacketWriter::new(&mut self.scratch, threshold));
+        let span = self
+            .scratch
+            .as_bytes()
+            .map(|bytes| {
+                let start = self.staging.len();
+                self.staging.extend_from_slice(bytes);
+                start as u32..self.staging.len() as u32
+            })
+            .map_err(Box::new);
+        (result, span)
     }
 
     /// Readies messages to be read by clients.
@@ -172,49 +122,32 @@ where
         self.ready.reserve_exact(self.staging.len());
 
         fn sort_and_merge<M: Clone + Ord>(
-            msgs: &mut Vec<(M, Range<u32>)>,
+            msgs: &mut Vec<(M, Span)>,
             staging: &[u8],
             ready: &mut Vec<u8>,
         ) {
             // Sort must be stable.
             msgs.sort_by_key(|(msg, _)| msg.clone());
 
-            // Make sure the first element is already copied to "ready".
-            if let Some((_, range)) = msgs.first_mut() {
-                let start = ready.len();
-                ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
-                let end = ready.len();
-
-                *range = start as u32..end as u32;
+            for (_, span) in msgs.iter_mut() {
+                if let Ok(range) = span {
+                    let start = ready.len();
+                    ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
+                    *range = start as u32..ready.len() as u32;
+                }
             }
 
-            msgs.dedup_by(|(right_msg, right_range), (left_msg, left_range)| {
-                if *left_msg == *right_msg {
-                    // Extend the left element with the right element. Then delete the right
-                    // element.
-
-                    let right_bytes =
-                        &staging[right_range.start as usize..right_range.end as usize];
-
-                    ready.extend_from_slice(right_bytes);
-
-                    left_range.end += right_bytes.len() as u32;
-
-                    true
-                } else {
-                    // Copy right element to "ready".
-
-                    let right_bytes =
-                        &staging[right_range.start as usize..right_range.end as usize];
-
-                    let start = ready.len();
-                    ready.extend_from_slice(right_bytes);
-                    let end = ready.len();
-
-                    *right_range = start as u32..end as u32;
-
-                    false
+            msgs.dedup_by(|(right, next), (left, current)| {
+                if left != right {
+                    return false;
                 }
+                // A failed batch invalidates the entire route.
+                if next.is_err() {
+                    std::mem::swap(current, next);
+                } else if let (Ok(a), Ok(b)) = (current, next) {
+                    a.end = b.end;
+                }
+                true
             });
         }
 
@@ -233,9 +166,7 @@ where
         assert!(self.is_ready);
         self.is_ready = false;
 
-        self.failed_local.clear();
         self.local.clear();
-        self.failed_global.clear();
         self.global.clear();
         self.staging.clear();
         self.ready.clear();
@@ -245,51 +176,52 @@ where
         self.global.shrink_to_fit();
         self.local.shrink_to_fit();
         self.bvh.shrink_to_fit();
+        self.scratch.shrink_to_fit();
         self.staging.shrink_to_fit();
         self.ready.shrink_to_fit();
     }
 
-    /// All message bytes. Use this in conjunction with [`Self::iter_global`]
-    /// and [`Self::query_local`].
-    pub fn bytes(&self) -> &[u8] {
-        debug_assert!(self.is_ready);
-
-        &self.ready
+    fn bytes(&self, span: &Span) -> PacketBytes<'_> {
+        match span {
+            Ok(r) => Ok(&self.ready[r.start as usize..r.end as usize]),
+            Err(err) => Err(**err),
+        }
     }
 
-    /// Returns an iterator over all global messages and their span of bytes in
-    /// [`Self::bytes`].
-    pub fn iter_global(&self) -> impl Iterator<Item = (G, Range<usize>)> + '_ {
+    pub fn iter_global(&self) -> impl Iterator<Item = (G, PacketBytes<'_>)> + '_ {
         debug_assert!(self.is_ready);
-
         self.global
             .iter()
-            .map(|(m, r)| (m.clone(), r.start as usize..r.end as usize))
+            .map(|(msg, span)| (msg.clone(), self.bytes(span)))
     }
 
-    /// Takes a visitor function `f` and visits all local messages contained
-    /// within the chunk view `view`. `f` is called with the local
-    /// message and its span of bytes in [`Self::bytes`].
-    pub fn query_local<F: FnMut(L, Range<usize>)>(&self, view: ChunkView, mut f: F) {
+    pub fn query_local<'a, F: FnMut(L, PacketBytes<'a>)>(&'a self, view: ChunkView, mut f: F) {
         debug_assert!(self.is_ready);
+        self.bvh
+            .query(view, |pair| f(pair.msg.clone(), self.bytes(&pair.range)));
+    }
+}
 
-        self.bvh.query(view, |pair| {
-            f(
-                pair.msg.clone(),
-                pair.range.start as usize..pair.range.end as usize,
-            )
-        });
+fn push<M: Eq>(messages: &mut Vec<(M, Span)>, msg: M, span: Span) {
+    // Global and local messages share staging, so only merge adjacent bytes.
+    if let Some((prev, Ok(a))) = messages.last_mut()
+        && *prev == msg
+        && let Ok(b) = &span
+        && a.end == b.start
+    {
+        a.end = b.end;
+    } else {
+        messages.push((msg, span));
     }
 }
 
 impl<G, L> Default for Messages<G, L> {
     fn default() -> Self {
         Self {
-            failed_global: BTreeMap::new(),
             global: Default::default(),
-            failed_local: BTreeMap::new(),
             local: Default::default(),
             bvh: Default::default(),
+            scratch: Default::default(),
             staging: Default::default(),
             ready: Default::default(),
             is_ready: Default::default(),
@@ -314,7 +246,7 @@ where
 #[derive(Debug)]
 struct MessagePair<M> {
     msg: M,
-    range: Range<u32>,
+    range: Span,
 }
 
 impl<M: GetChunkPos> GetChunkPos for MessagePair<M> {
@@ -346,13 +278,12 @@ mod tests {
         messages.send_local_infallible(pos, |b| b.push(1));
         messages.ready();
 
-        let bytes = messages.bytes();
         let mut global = messages.iter_global();
-        assert_eq!(&bytes[global.next().unwrap().1], &[1, 42, 1, 43]);
+        assert_eq!(global.next().unwrap().1.unwrap(), &[1, 42, 1, 43]);
         assert!(global.next().is_none());
         let mut local = Vec::new();
         messages.query_local(ChunkView::new(pos, 2), |_, range| {
-            local.extend_from_slice(&bytes[range]);
+            local.extend_from_slice(range.unwrap());
         });
         assert_eq!(local, [0, 1]);
     }
@@ -373,12 +304,10 @@ mod tests {
 
         messages.ready();
 
-        let bytes = messages.bytes();
-
         for (msg, range) in messages.iter_global() {
             match msg {
-                TestMsg::Foo => assert_eq!(&bytes[range.clone()], &[1, 2, 3, 7, 8, 9]),
-                TestMsg::Bar => assert_eq!(&bytes[range.clone()], &[4, 5, 6]),
+                TestMsg::Foo => assert_eq!(range.unwrap(), &[1, 2, 3, 7, 8, 9]),
+                TestMsg::Bar => assert_eq!(range.unwrap(), &[4, 5, 6]),
             }
         }
 

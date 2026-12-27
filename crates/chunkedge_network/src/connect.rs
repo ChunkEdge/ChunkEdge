@@ -78,7 +78,7 @@ pub(super) fn encode_registry_packets(
             })
             .with_context(|| format!("failed to encode registry {id}"))?;
     }
-    Ok(encoder.take().freeze())
+    Ok(encoder.take()?.freeze())
 }
 
 pub(super) fn encode_tags_packet(
@@ -90,7 +90,7 @@ pub(super) fn encode_tags_packet(
     encoder.append_packet(&UpdateTagsS2c {
         groups: Cow::Borrowed(&tags.registries),
     })?;
-    Ok(encoder.take().freeze())
+    Ok(encoder.take()?.freeze())
 }
 
 /// Accepts new connections to the server as they occur.

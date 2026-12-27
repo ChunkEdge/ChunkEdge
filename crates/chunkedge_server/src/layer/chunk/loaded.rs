@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chunkedge_binary::Encode;
 use chunkedge_nbt::Compound;
-use chunkedge_protocol::encode::{PacketWriter, WritePacket};
+use chunkedge_protocol::encode::{PacketBatch, PacketWriter, WritePacket};
 use chunkedge_protocol::packets::play::level_chunk_with_light_s2c::{
     ChunkDataBlockEntity, HeightMap, HeightMapKind,
 };
@@ -54,7 +54,7 @@ pub struct LoadedChunk {
     /// Cached bytes of the chunk initialization packet. The cache is considered
     /// invalidated if empty. This should be cleared whenever the chunk is
     /// modified in an observable way, even if the chunk is not viewed.
-    cached_init_packets: Mutex<Vec<u8>>,
+    cached_init_packets: Mutex<PacketBatch>,
 }
 
 /// One-based heights relative to the chunk bottom. Zero means no match.
@@ -165,7 +165,7 @@ impl LoadedChunk {
             block_entities: BTreeMap::new(),
             changed_block_entities: BTreeSet::new(),
             changed_biomes: false,
-            cached_init_packets: Mutex::new(vec![]),
+            cached_init_packets: Mutex::default(),
         }
     }
 
@@ -584,13 +584,9 @@ impl LoadedChunk {
                 sky_light_arrays: Cow::Borrowed(&sky_light_arrays),
                 block_light_arrays: Cow::Borrowed(&block_light_arrays),
             });
-            if let Some(err) = cache.oversized {
-                writer.on_packet_too_large(err);
-                return;
-            }
         }
 
-        writer.write_packet_bytes(&init_packets);
+        writer.write_packet_batch(init_packets.as_bytes());
     }
 
     /// Asserts that no changes to this chunk are currently recorded.
@@ -958,7 +954,7 @@ mod tests {
                 threshold: CompressionThreshold(-1),
             };
 
-            let mut buf = vec![];
+            let mut buf = PacketBatch::default();
             let mut writer = PacketWriter::new(&mut buf, CompressionThreshold(-1));
 
             // Rebuild cache.

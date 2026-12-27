@@ -550,20 +550,22 @@ fn variant_id(
     VarInt(codec.entry_id(registry, name).unwrap_or(0))
 }
 
-struct TrackedPaintingVariant<'a>(
-    &'a IdOr<PaintingVariantDefinition>,
-    Option<&'a RegistryCodec>,
-);
+/// A vanilla painting follows its name if registries are reordered. An explicit
+/// ID always refers to the final registry sent to clients.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaintingVariantRef {
+    Vanilla(PaintingVariant),
+    Id(chunkedge_protocol::RegistryId),
+    Inline(PaintingVariantDefinition),
+}
 
-impl Encode for TrackedPaintingVariant<'_> {
-    fn encode(&self, w: impl std::io::Write) -> anyhow::Result<()> {
-        if let IdOr::Id(id) = self.0
-            && let Some(variant) = PaintingVariant::from_registry_id(*id)
-        {
-            // Holder ID zero is reserved for inline definitions.
-            return VarInt(variant.network_id(self.1).0 + 1).encode(w);
+impl PaintingVariantRef {
+    fn network_value(&self, codec: Option<&RegistryCodec>) -> IdOr<&PaintingVariantDefinition> {
+        match self {
+            Self::Vanilla(variant) => IdOr::id(variant.network_id(codec).0),
+            Self::Id(id) => IdOr::Id(*id),
+            Self::Inline(definition) => IdOr::Inline(definition),
         }
-        self.0.encode(w)
     }
 }
 
@@ -585,10 +587,15 @@ mod variant_tests {
                 .get_mut("minecraft:cat_sound_variant")
                 .unwrap()
                 .swap(0, 1);
-            entries
-                .get_mut("minecraft:painting_variant")
-                .unwrap()
-                .swap(0, 1);
+            let paintings = entries.get_mut("minecraft:painting_variant").unwrap();
+            let mut custom = paintings[0].clone();
+            custom.name = chunkedge_protocol::Ident::new("test:mural").unwrap().into();
+            let chunkedge_nbt::Value::Compound(data) = &mut custom.element else {
+                unreachable!()
+            };
+            data.insert("width", 3);
+            data.insert("height", 2);
+            paintings.insert(0, custom);
         });
         add_tracked_data_systems(&mut app);
         let frog = app
@@ -606,6 +613,13 @@ mod variant_tests {
             .world_mut()
             .spawn((painting::PaintingVariant::default(), TrackedData::default()))
             .id();
+        let custom = app
+            .world_mut()
+            .spawn((
+                painting::PaintingVariant(PaintingVariantRef::Id(0.into())),
+                TrackedData::default(),
+            ))
+            .id();
         app.update();
         let initial_id = |entity| {
             app.world()
@@ -618,6 +632,17 @@ mod variant_tests {
         assert_eq!(initial_id(cat), 0);
         // Registered painting IDs are offset by one to allow inline values.
         assert_eq!(initial_id(painting), 2);
+        assert_eq!(initial_id(custom), 1);
+        let id = app
+            .world()
+            .get::<painting::PaintingVariant>(custom)
+            .unwrap();
+        let bounds = hitbox::painting_hitbox(
+            &id.0,
+            chunkedge_protocol::Direction::South,
+            app.world().get_resource::<RegistryCodec>(),
+        );
+        assert_eq!(bounds.max() - bounds.min(), DVec3::new(3.0, 2.0, 0.0625));
         app.world_mut()
             .entity_mut(frog)
             .insert(frog::Variant(FrogVariant::Warm));

@@ -80,7 +80,7 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
             let registry = format!("minecraft:{registry_name}");
             output.extend(quote! {
                 impl #enum_name {
-                    fn network_id(self, codec: Option<&RegistryCodec>) -> VarInt {
+                    fn network_value(self, codec: Option<&RegistryCodec>) -> VarInt {
                         let name = match self { #(#registry_names)* };
                         variant_id(codec, #registry, name, self as i32)
                     }

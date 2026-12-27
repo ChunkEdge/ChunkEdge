@@ -197,7 +197,7 @@ impl Value {
             Value::ZombieNautilusVariant(_) => quote!(crate::ZombieNautilusVariant),
             Value::OptionalGlobalPos(_) => quote!(()), // TODO
             Value::PaintingVariant(_) => {
-                quote!(chunkedge_binary::IdOr<crate::PaintingVariantDefinition>)
+                quote!(crate::PaintingVariantRef)
             }
             Value::SnifferState(_) => quote!(crate::SnifferState),
             Value::ArmadilloState(_) => quote!(crate::ArmadilloState),
@@ -346,7 +346,7 @@ impl Value {
             Value::PaintingVariant(p) => match p {
                 PaintingVariantValue::Identifier(painting) => {
                     let variant = ident(entity_enums::variant_name(painting));
-                    quote!(chunkedge_binary::IdOr::id(crate::PaintingVariant::#variant as i32))
+                    quote!(crate::PaintingVariantRef::Vanilla(crate::PaintingVariant::#variant))
                 }
                 PaintingVariantValue::Inline(inline) => {
                     let PaintingVariantInline {
@@ -370,7 +370,7 @@ impl Value {
                     };
 
                     quote! {
-                        chunkedge_binary::IdOr::inline(crate::PaintingVariantDefinition {
+                        crate::PaintingVariantRef::Inline(crate::PaintingVariantDefinition {
                             width: #width,
                             height: #height,
                             asset_id: #asset_id.to_owned(),
@@ -416,9 +416,6 @@ impl Value {
             Value::Int(_) | Value::DyeColor(_) => quote!(VarInt(#self_lvalue)),
             Value::OptionalUnsignedInt(_) => quote!(OptionalInt(#self_lvalue)),
             Value::OptionalBlockState(_) => quote!(OptionalBlockState(#self_lvalue)),
-            Value::PaintingVariant(_) => {
-                quote!(TrackedPaintingVariant(&#self_lvalue, codec.as_deref()))
-            }
             Value::Component(_) => {
                 quote!(chunkedge_binary::TextComponent::from(#self_lvalue.clone()))
             }
@@ -524,10 +521,12 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
                 variant_id(codec, "minecraft:painting_variant", NAMES[self as usize], self as i32)
             }
 
+            /// The ID in the unmodified vanilla registry.
             pub fn registry_id(self) -> chunkedge_protocol::RegistryId {
                 chunkedge_protocol::RegistryId::new(self as i32)
             }
 
+            /// Looks up an ID in the unmodified vanilla registry.
             pub fn from_registry_id(id: chunkedge_protocol::RegistryId) -> Option<Self> {
                 let idx = usize::try_from(id.id()).ok()?;
                 Self::ALL.get(idx).copied()
@@ -804,12 +803,11 @@ fn build_entities() -> anyhow::Result<TokenStream> {
                 .with_context(|| format!("missing tracked-data handler {handler} in misc.json"))?;
             let is_variant = entity_enums::is_registry_variant(&handler);
             let codec_param = is_variant.then(|| quote!(codec: Option<Res<RegistryCodec>>,));
-            let encodable_expr =
-                if is_variant && !matches!(field.default_value, Value::PaintingVariant(_)) {
-                    quote!(value.0.network_id(codec.as_deref()))
-                } else {
-                    field.default_value.encodable_expr(quote!(value.0))
-                };
+            let encodable_expr = if is_variant {
+                quote!(value.0.network_value(codec.as_deref()))
+            } else {
+                field.default_value.encodable_expr(quote!(value.0))
+            };
 
             let insert =
                 quote!(tracked_data.insert_init_value(#data_index, #data_type, #encodable_expr););

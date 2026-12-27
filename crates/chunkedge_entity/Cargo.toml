@@ -43,4 +43,4 @@ chunkedge_build_utils.workspace = true
 chunkedge_generated.workspace = true
 
 [package.metadata.cargo-machete]
-ignored = ["heck","proc-macro2","quote","serde","serde_json","chunkedge_build_utils", "chunkedge_nbt"]
+ignored = ["heck","proc-macro2","quote","serde","serde_json","chunkedge_build_utils"]

@@ -64,7 +64,7 @@ impl PacketDecoder {
             let data_len = VarInt::decode(&mut r)?.0;
 
             ensure!(
-                (0..MAX_PACKET_SIZE).contains(&data_len),
+                (0..=crate::MAX_UNCOMPRESSED_SIZE as i32).contains(&data_len),
                 "decompressed packet length of {data_len} is out of bounds"
             );
 

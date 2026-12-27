@@ -7,6 +7,8 @@ use bytes::{BufMut, BytesMut};
 use chunkedge_binary::{Encode, VarInt};
 use tracing::warn;
 
+#[cfg(feature = "compression")]
+use crate::MAX_UNCOMPRESSED_SIZE;
 use crate::{CompressionThreshold, MAX_PACKET_SIZE, Packet};
 
 /// A packet exceeded the size limit for a single frame.
@@ -29,11 +31,6 @@ fn check_size<P: Packet>(size: usize, limit: usize) -> anyhow::Result<()> {
     );
     Ok(())
 }
-
-// Vanilla allows up to 8 MiB before compression. The framed packet must still
-// fit in a three-byte VarInt after compression.
-#[cfg(feature = "compression")]
-const MAX_UNCOMPRESSED_SIZE: usize = 8 * 1024 * 1024;
 
 /// The AES block cipher with a 128 bit key, using the CFB-8 mode of
 /// operation.
@@ -464,6 +461,44 @@ mod tests {
     fn oversized_packet_preserves_previous_frames() {
         let limit = MAX_PACKET_SIZE as usize;
         assert_oversized_rollback(&vec![0; limit], CompressionThreshold(-1), limit);
+    }
+
+    #[cfg(feature = "compression")]
+    #[test]
+    fn compressed_packet_round_trips_at_decompressed_limit() {
+        let threshold = CompressionThreshold(256);
+        let mut encoder = PacketEncoder::new();
+        encoder.set_compression(threshold);
+        let mut decoder = crate::decode::PacketDecoder::new();
+        decoder.set_compression(threshold);
+
+        let header = VarInt(SetEntityDataS2c::ID).written_size() + VarInt(1).written_size();
+        let data = vec![0; MAX_UNCOMPRESSED_SIZE - header];
+        let packet = SetEntityDataS2c {
+            entity_id: VarInt(1),
+            tracked_values: RawBytes(&data),
+        };
+        encoder.append_packet(&packet).unwrap();
+        decoder.queue_bytes(encoder.take());
+        let frame = decoder.try_next_packet().unwrap().unwrap();
+        assert_eq!(
+            frame.decode::<SetEntityDataS2c>().unwrap().tracked_values.0,
+            data
+        );
+
+        // A declared length over the limit must fail before decompression.
+        let mut buf = vec![4];
+        VarInt(MAX_UNCOMPRESSED_SIZE as i32 + 1)
+            .encode(&mut buf)
+            .unwrap();
+        decoder.queue_slice(&buf);
+        assert!(
+            decoder
+                .try_next_packet()
+                .unwrap_err()
+                .to_string()
+                .contains("out of bounds")
+        );
     }
 
     #[cfg(feature = "compression")]

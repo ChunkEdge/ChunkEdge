@@ -78,6 +78,11 @@ pub use uuid;
 /// The maximum number of bytes in a single Minecraft packet.
 pub const MAX_PACKET_SIZE: i32 = 2_i32.pow(21) - 1; // (the maximum that can be sent in a 3-byte VarInt)
 
+// Vanilla allows up to 8 MiB before compression. The framed packet must still
+// fit in a three-byte VarInt after compression.
+#[cfg(feature = "compression")]
+pub(crate) const MAX_UNCOMPRESSED_SIZE: usize = 8 * 1024 * 1024;
+
 /// The Minecraft protocol version this library currently targets.
 pub const PROTOCOL_VERSION: i32 = 778;
 

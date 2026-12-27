@@ -17,6 +17,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_binary::{Decode, Encode, IdOr, TextComponent, VarInt};
 use chunkedge_math::{DVec3, Vec3};
+use chunkedge_registry::RegistryCodec;
 use chunkedge_server_common::{Despawned, UniqueId};
 use derive_more::{Deref, DerefMut};
 pub use manager::EntityManager;
@@ -535,11 +536,100 @@ impl Decode<'_> for OptionalBlockState {
     }
 }
 
-#[derive(Clone, Copy)]
-struct TrackedPaintingVariant<'a>(&'a IdOr<PaintingVariantDefinition>);
+// Standalone entity apps can run without the registry plugin. When a variant
+// was removed, use the first remaining entry like vanilla's getDefaultOrAny.
+fn variant_id(
+    codec: Option<&RegistryCodec>,
+    registry: &str,
+    name: &str,
+    vanilla_id: i32,
+) -> VarInt {
+    let Some(codec) = codec else {
+        return VarInt(vanilla_id);
+    };
+    let entries = &codec.registries()[registry];
+    VarInt(
+        entries
+            .iter()
+            .position(|entry| entry.name.as_str() == name)
+            .unwrap_or(0) as i32,
+    )
+}
+
+struct TrackedPaintingVariant<'a>(
+    &'a IdOr<PaintingVariantDefinition>,
+    Option<&'a RegistryCodec>,
+);
 
 impl Encode for TrackedPaintingVariant<'_> {
     fn encode(&self, w: impl std::io::Write) -> anyhow::Result<()> {
+        if let IdOr::Id(id) = self.0
+            && let Some(variant) = PaintingVariant::from_registry_id(*id)
+        {
+            // Holder ID zero is reserved for inline definitions.
+            return VarInt(variant.network_id(self.1).0 + 1).encode(w);
+        }
         self.0.encode(w)
+    }
+}
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn tracked_variants_follow_registry_order() {
+        let mut app = App::new();
+        app.init_resource::<RegistryCodec>();
+        app.add_systems(Startup, |mut codec: ResMut<RegistryCodec>| {
+            let entries = codec.registries_mut();
+            entries
+                .get_mut("minecraft:frog_variant")
+                .unwrap()
+                .swap(0, 2);
+            entries
+                .get_mut("minecraft:cat_sound_variant")
+                .unwrap()
+                .swap(0, 1);
+            entries
+                .get_mut("minecraft:painting_variant")
+                .unwrap()
+                .swap(0, 1);
+        });
+        add_tracked_data_systems(&mut app);
+        let frog = app
+            .world_mut()
+            .spawn((frog::Variant(FrogVariant::Cold), TrackedData::default()))
+            .id();
+        let cat = app
+            .world_mut()
+            .spawn((
+                cat::SoundVariant(CatSoundVariant::Royal),
+                TrackedData::default(),
+            ))
+            .id();
+        let painting = app
+            .world_mut()
+            .spawn((painting::PaintingVariant::default(), TrackedData::default()))
+            .id();
+        app.update();
+        let initial_id = |entity| {
+            app.world()
+                .get::<TrackedData>(entity)
+                .unwrap()
+                .init_data()
+                .unwrap()[2]
+        };
+        assert_eq!(initial_id(frog), 2);
+        assert_eq!(initial_id(cat), 0);
+        // Registered painting IDs are offset by one to allow inline values.
+        assert_eq!(initial_id(painting), 2);
+        app.world_mut()
+            .entity_mut(frog)
+            .insert(frog::Variant(FrogVariant::Warm));
+        app.update();
+        let tracked = app.world().get::<TrackedData>(frog).unwrap();
+        assert_eq!(tracked.update_data().unwrap()[2], 0);
+        assert_eq!(tracked.init_data().unwrap()[2], 0);
     }
 }

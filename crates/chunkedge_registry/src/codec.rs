@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -24,6 +24,7 @@ pub(super) fn build(app: &mut App) {
 #[derive(Resource, Debug)]
 pub struct RegistryCodec {
     registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
+    synchronized: BTreeSet<Ident<String>>,
     frozen: bool,
 }
 
@@ -40,6 +41,8 @@ impl RegistryCodec {
     }
 
     /// Returns the registry map for setup. Panics after the codec freezes.
+    /// Startup rejects unknown registries, duplicate entry names, and missing
+    /// or empty variant registries.
     #[track_caller]
     pub fn registries_mut(&mut self) -> &mut BTreeMap<Ident<String>, Vec<RegistryValue>> {
         assert!(
@@ -104,6 +107,7 @@ impl Default for RegistryCodec {
         }
 
         Self {
+            synchronized: registries.keys().cloned().collect(),
             registries,
             frozen: false,
         }
@@ -111,5 +115,32 @@ impl Default for RegistryCodec {
 }
 
 fn freeze_registry_codec(mut codec: ResMut<RegistryCodec>) {
+    // RegistryDataLoader only loads synchronized registries and requires
+    // every animal, sound and painting variant registry to be nonempty.
+    for key in &codec.synchronized {
+        if key.as_str().ends_with("_variant") {
+            assert!(
+                codec
+                    .registries
+                    .get(key)
+                    .is_some_and(|entries| !entries.is_empty()),
+                "variant registry {key} must contain at least one entry"
+            );
+        }
+    }
+    for (key, entries) in &codec.registries {
+        assert!(
+            codec.synchronized.contains(key),
+            "vanilla does not synchronize registry {key}"
+        );
+        let mut names = BTreeSet::new();
+        for entry in entries {
+            assert!(
+                names.insert(&entry.name),
+                "duplicate entry {} in registry {key}",
+                entry.name
+            );
+        }
+    }
     codec.frozen = true;
 }

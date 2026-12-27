@@ -147,16 +147,13 @@ struct BlockPos {
 }
 
 impl Value {
-    fn type_id(&self, handlers: &BTreeMap<String, u8>) -> anyhow::Result<u8> {
+    fn handler_name(&self) -> anyhow::Result<String> {
         let value = serde_json::to_value(self).context("failed to serialize tracked-data value")?;
         let name = value["type"]
             .as_str()
             .context("serialized tracked-data value has no type")?;
 
-        handlers
-            .get(name)
-            .copied()
-            .with_context(|| format!("missing tracked-data handler {name} in misc.json"))
+        Ok(name.to_owned())
     }
 
     fn field_type(&self) -> TokenStream {
@@ -419,7 +416,9 @@ impl Value {
             Value::Int(_) | Value::DyeColor(_) => quote!(VarInt(#self_lvalue)),
             Value::OptionalUnsignedInt(_) => quote!(OptionalInt(#self_lvalue)),
             Value::OptionalBlockState(_) => quote!(OptionalBlockState(#self_lvalue)),
-            Value::PaintingVariant(_) => quote!(TrackedPaintingVariant(&#self_lvalue)),
+            Value::PaintingVariant(_) => {
+                quote!(TrackedPaintingVariant(&#self_lvalue, codec.as_deref()))
+            }
             Value::Component(_) => {
                 quote!(chunkedge_binary::TextComponent::from(#self_lvalue.clone()))
             }
@@ -488,6 +487,9 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|(name, _)| ident(name.to_pascal_case()))
         .collect();
+    let keys = paintings
+        .iter()
+        .map(|(name, _)| format!("minecraft:{name}"));
     let sizes: Vec<_> = paintings
         .iter()
         .map(|(name, _)| {
@@ -516,6 +518,11 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
 
         impl PaintingVariant {
             pub const ALL: [Self; #count] = [#(Self::#names,)*];
+
+            fn network_id(self, codec: Option<&RegistryCodec>) -> VarInt {
+                const NAMES: [&str; #count] = [#(#keys,)*];
+                variant_id(codec, "minecraft:painting_variant", NAMES[self as usize], self as i32)
+            }
 
             pub fn registry_id(self) -> chunkedge_protocol::RegistryId {
                 chunkedge_protocol::RegistryId::new(self as i32)
@@ -791,23 +798,43 @@ fn build_entities() -> anyhow::Result<TokenStream> {
             system_names.push(quote!(#system_name_ident));
 
             let data_index = field.index;
-            let data_type = field.default_value.type_id(&handlers)?;
-            let encodable_expr = field.default_value.encodable_expr(quote!(value.0));
+            let handler = field.default_value.handler_name()?;
+            let data_type = handlers
+                .get(&handler)
+                .with_context(|| format!("missing tracked-data handler {handler} in misc.json"))?;
+            let is_variant = handler.ends_with("_variant");
+            let codec_param = is_variant.then(|| quote!(codec: Option<Res<RegistryCodec>>,));
+            let encodable_expr = if is_variant && handler != "painting_variant" {
+                quote!(value.0.network_id(codec.as_deref()))
+            } else {
+                field.default_value.encodable_expr(quote!(value.0))
+            };
+
+            let insert =
+                quote!(tracked_data.insert_init_value(#data_index, #data_type, #encodable_expr););
+            let init = if is_variant {
+                // Some client defaults (notably paintings) depend on registry order.
+                insert
+            } else {
+                quote! {
+                    if *value == Default::default() {
+                        tracked_data.remove_init_value(#data_index);
+                    } else {
+                        #insert
+                    }
+                }
+            };
 
             systems.extend([quote! {
                 #[allow(clippy::needless_borrow)]
                 #[allow(clippy::suspicious_else_formatting)]
                 #[allow(clippy::needless_borrows_for_generic_args)]
                 fn #system_name_ident(
+                    #codec_param
                     mut query: Query<(&#component_path, &mut tracked_data::TrackedData), Changed<#component_path>>
                 ) {
                     for (value, mut tracked_data) in &mut query {
-                        if *value == Default::default() {
-                            tracked_data.remove_init_value(#data_index);
-                        } else {
-                            tracked_data.insert_init_value(#data_index, #data_type, #encodable_expr);
-                        }
-
+                        #init
                         if !tracked_data.is_added() {
                             tracked_data.append_update_value(#data_index, #data_type, #encodable_expr);
                         }

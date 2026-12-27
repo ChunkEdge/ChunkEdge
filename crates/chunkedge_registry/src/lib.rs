@@ -200,6 +200,30 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(
+        expected = "variant registry minecraft:frog_variant must contain at least one entry"
+    )]
+    fn empty_variant_registry_is_rejected() {
+        let mut app = registry_app();
+        app.add_systems(Startup, |mut codec: ResMut<RegistryCodec>| {
+            codec.registry_mut(ident!("frog_variant")).clear();
+        });
+        app.update();
+    }
+
+    #[test]
+    #[should_panic(expected = "vanilla does not synchronize registry minecraft:villager_type")]
+    fn static_registry_cannot_be_replaced() {
+        let mut app = registry_app();
+        app.add_systems(Startup, |mut codec: ResMut<RegistryCodec>| {
+            codec
+                .registries_mut()
+                .insert(ident!("villager_type").into(), vec![]);
+        });
+        app.update();
+    }
+
+    #[test]
     fn startup_customizations_are_visible_before_login() {
         let mut app = registry_app();
         app.add_systems(

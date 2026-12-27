@@ -43,6 +43,7 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         let mut names = BTreeSet::new();
         let mut ids = BTreeSet::new();
         let mut variants = Vec::new();
+        let mut registry_names = Vec::new();
         let mut found_default = false;
 
         for (name, id) in sorted {
@@ -57,6 +58,8 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
             );
 
             let variant = format_ident!("{rust_variant}");
+            let key = format!("minecraft:{local_name}");
+            registry_names.push(quote!(Self::#variant => #key,));
             let is_default = local_name == default_name;
             found_default |= is_default;
             let default = is_default.then(|| quote!(#[default]));
@@ -73,6 +76,17 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         );
 
         let enum_name = format_ident!("{rust_name}");
+        if registry_name.ends_with("_variant") {
+            let registry = format!("minecraft:{registry_name}");
+            output.extend(quote! {
+                impl #enum_name {
+                    fn network_id(self, codec: Option<&RegistryCodec>) -> VarInt {
+                        let name = match self { #(#registry_names)* };
+                        variant_id(codec, #registry, name, self as i32)
+                    }
+                }
+            });
+        }
         output.extend(quote! {
             #[repr(i32)]
             #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug, Encode, Decode)]

@@ -92,6 +92,7 @@ fn handle_player_action(
                 PlayerAction::DropAllItems => {}
                 PlayerAction::DropItem => {}
                 PlayerAction::ReleaseUseItem => {}
+                PlayerAction::CancelUseItem => {}
                 PlayerAction::SwapItemWithOffhand => {}
                 PlayerAction::Stab => {}
             }

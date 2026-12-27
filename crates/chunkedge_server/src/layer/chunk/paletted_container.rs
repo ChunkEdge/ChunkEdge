@@ -385,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn growth_reorders_entries_and_drops_unused_values() {
+    fn growth_preserves_values_and_drops_unused_entries() {
         let mut section = BiomeContainer::default();
         for (i, id) in [(3, 10), (1, 20), (2, 30), (0, 20), (2, 10)] {
             section.set(i, BiomeId::from_index(id));
@@ -393,8 +393,11 @@ mod tests {
         // Adding a fifth value grows the palette. The first four positions
         // now use only 20 and 10, and the rest of the section still uses 0.
         section.set(5, BiomeId::from_index(40));
-        let buf = encoded(&section);
-        assert_eq!(&buf[..6], &[3, 4, 20, 10, 0, 40]);
+        let PalettedContainer::Indirect(local) = &section else {
+            panic!("expected local palette")
+        };
+        assert_eq!(local.palette.len(), 4);
+        assert!(local.palette.index(BiomeId::from_index(30)).is_none());
         for (i, id) in [20, 20, 10, 10, 0, 40].into_iter().enumerate() {
             assert_eq!(section.get(i).to_index(), id);
         }

@@ -12,6 +12,7 @@ const SIZE: i32 = 5;
 pub fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
+        .add_systems(PreStartup, configure_registries.in_set(RegistrySetup))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -20,12 +21,7 @@ pub fn main() {
         .run();
 }
 
-fn setup(
-    mut commands: Commands,
-    dimensions: Res<DimensionTypeRegistry>,
-    mut biomes: ResMut<BiomeRegistry>,
-    server: Res<Server>,
-) {
+fn configure_registries(mut biomes: ResMut<BiomeRegistry>) {
     let colors = [
         0xeb4034, 0xffffff, 0xe3d810, 0x1fdbde, 0x1121d1, 0xe60ed7, 0xe68f0e, 0x840ee6, 0x0ee640,
     ];
@@ -48,7 +44,14 @@ fn setup(
 
         biomes.insert(name, biome);
     }
+}
 
+fn setup(
+    mut commands: Commands,
+    dimensions: Res<DimensionTypeRegistry>,
+    biomes: Res<BiomeRegistry>,
+    server: Res<Server>,
+) {
     let mut layer = LayerBundle::new(ident!("overworld"), &dimensions, &biomes, &server);
 
     for z in -SIZE..SIZE {

@@ -1,9 +1,9 @@
 //! Minecraft's biomes and the biome registry.
 //!
-//! Defaults load in [`PreStartup`]. Customize them in [`Startup`] before
+//! Defaults load in [`PreStartup`]. Customize them in [`RegistrySetup`] before
 //! creating chunk layers. Chunks and clients must agree on biome IDs.
 //!
-//! In [`PostStartup`], this registry freezes and writes its entries to the
+//! After [`RegistrySetup`], this registry freezes and writes its entries to the
 //! [`RegistryCodec`]. The entire codec then freezes before clients can join.
 //!
 //! Vanilla clients require a biome named `minecraft:plains`.
@@ -20,37 +20,30 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tracing::error;
 
 use crate::codec::{RegistryCodec, RegistryValue};
-use crate::{Registry, RegistryIdx, RegistrySet};
+use crate::{Registry, RegistryIdx, RegistrySet, RegistrySetup};
 
 pub struct BiomePlugin;
 
 impl Plugin for BiomePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BiomeRegistry>()
-            .add_systems(PreStartup, load_default_biomes)
-            .add_systems(PostStartup, freeze_biome_registry.before(RegistrySet));
+            .add_systems(PreStartup, load_default_biomes.before(RegistrySetup))
+            .add_systems(
+                PreStartup,
+                freeze_biome_registry
+                    .after(RegistrySetup)
+                    .before(RegistrySet),
+            );
     }
 }
 
-pub(super) fn load_default_biomes(
-    mut reg: ResMut<BiomeRegistry>,
-    mut codec: ResMut<RegistryCodec>,
-) {
-    // Assign plains ID zero in both registries before resolving startup tags.
-    let entries = codec.registry_mut(BiomeRegistry::KEY);
-    if let Some(index) = entries
-        .iter()
-        .position(|entry| entry.name == ident!("plains"))
-    {
-        entries.swap(0, index);
-    }
-
+fn load_default_biomes(mut reg: ResMut<BiomeRegistry>, codec: Res<RegistryCodec>) {
     let mut helper = move || -> anyhow::Result<()> {
-        for value in entries.iter() {
+        for value in codec.registry(BiomeRegistry::KEY) {
             let biome = Biome::deserialize(value.element.clone())?;
-
             reg.insert(value.name.clone(), biome);
         }
+        reg.swap_to_front(ident!("plains"));
 
         Ok(())
     };
@@ -77,7 +70,7 @@ fn freeze_biome_registry(mut reg: ResMut<BiomeRegistry>, mut codec: ResMut<Regis
     }));
 }
 
-/// Configure this resource in [`Startup`]. Mutable access to its entries
+/// Configure this resource in [`RegistrySetup`]. Mutable access to its entries
 /// panics once the registry is frozen.
 #[derive(Resource, Default, Debug)]
 pub struct BiomeRegistry {
@@ -86,6 +79,10 @@ pub struct BiomeRegistry {
 }
 
 impl BiomeRegistry {
+    pub fn is_frozen(&self) -> bool {
+        self.frozen
+    }
+
     pub const KEY: Ident<&'static str> = ident!("worldgen/biome");
 }
 
@@ -102,7 +99,7 @@ impl DerefMut for BiomeRegistry {
     fn deref_mut(&mut self) -> &mut Self::Target {
         assert!(
             !self.frozen,
-            "BiomeRegistry is frozen. Configure biomes during Startup."
+            "BiomeRegistry is frozen. Configure biomes in RegistrySetup during PreStartup."
         );
         &mut self.reg
     }

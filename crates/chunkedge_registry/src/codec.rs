@@ -12,15 +12,15 @@ type EntryIds = BTreeMap<Ident<String>, BTreeMap<Ident<String>, i32>>;
 
 pub(super) fn build(app: &mut App) {
     app.init_resource::<RegistryCodec>()
-        .add_systems(PostStartup, freeze_registry_codec.in_set(RegistrySet));
+        .add_systems(PreStartup, freeze_registry_codec.in_set(RegistrySet));
 }
 
 /// The registries sent to joining clients. Entry order determines numeric IDs.
 ///
-/// During [`Startup`], edit biomes through [`crate::BiomeRegistry`] and dimension
+/// During [`crate::RegistrySetup`], edit biomes through [`crate::BiomeRegistry`] and dimension
 /// types through [`crate::DimensionTypeRegistry`]. Edit other registries here.
 ///
-/// In [`PostStartup`], the biome and dimension type registries freeze and
+/// After [`crate::RegistrySetup`], the biome and dimension type registries freeze and
 /// replace their entries in this codec. The entire codec then freezes so
 /// every client receives the same IDs and definitions.
 #[derive(Resource, Debug)]
@@ -62,7 +62,7 @@ impl RegistryCodec {
     pub fn registries_mut(&mut self) -> &mut BTreeMap<Ident<String>, Vec<RegistryValue>> {
         assert!(
             self.ids.is_none(),
-            "RegistryCodec is frozen. Configure registries during Startup."
+            "RegistryCodec is frozen. Configure registries in RegistrySetup during PreStartup."
         );
         &mut self.registries
     }

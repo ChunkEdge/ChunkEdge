@@ -1,7 +1,5 @@
 #![allow(clippy::type_complexity)]
 
-use std::ops::DerefMut;
-
 use chunkedge::entity::living::LivingEntity;
 use chunkedge::prelude::*;
 use chunkedge::*;
@@ -178,6 +176,7 @@ pub fn main() {
         .add_command::<GamemodeCommand>()
         .add_command::<ComplexRedirectionCommand>()
         .add_command::<StructCommand>()
+        .add_systems(PreStartup, configure_registries.in_set(RegistrySetup))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -601,17 +600,17 @@ fn handle_gamemode_command(
     }
 }
 
+fn configure_registries(mut dimensions: ResMut<DimensionTypeRegistry>) {
+    dimensions.insert(Ident::new("pooland").unwrap(), DimensionType::default());
+}
+
 fn setup(
     mut commands: Commands,
     server: Res<Server>,
-    mut dimensions: ResMut<DimensionTypeRegistry>,
+    dimensions: Res<DimensionTypeRegistry>,
     biomes: Res<BiomeRegistry>,
     mut command_scopes: ResMut<CommandScopeRegistry>,
 ) {
-    dimensions
-        .deref_mut()
-        .insert(Ident::new("pooland").unwrap(), DimensionType::default());
-
     let mut layer = LayerBundle::new(ident!("overworld"), &dimensions, &biomes, &server);
 
     for z in -5..5 {

@@ -22,7 +22,7 @@ enum ExtractedGroup {
     Dynamic(TagGroup<Ident<String>>),
 }
 
-/// Tags available during registration. Dynamic registry IDs can change until
+/// Tags available in [`crate::RegistrySetup`]. Dynamic registry IDs can change until
 /// registration finishes, so their members are identified by name.
 #[derive(Resource, Debug)]
 pub struct StartupTags {
@@ -96,14 +96,12 @@ pub struct TagsRegistry {
 pub(super) fn build(app: &mut App) {
     app.init_resource::<StartupTags>()
         .add_systems(
-            PostStartup,
-            (
-                resolve_default_tags.after(crate::codec::freeze_registry_codec),
-                cache_tags_packet,
-            )
-                .chain()
+            PreStartup,
+            resolve_default_tags
+                .after(crate::codec::freeze_registry_codec)
                 .in_set(RegistrySet),
         )
+        .add_systems(PostStartup, cache_tags_packet.in_set(RegistrySet))
         .add_systems(PostUpdate, cache_tags_packet.in_set(RegistrySet));
 }
 

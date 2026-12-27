@@ -1,10 +1,10 @@
 //! Minecraft's dimension types and the dimension type registry.
 //!
-//! Defaults load in [`PreStartup`]. Customize them in [`Startup`] before
+//! Defaults load in [`PreStartup`]. Customize them in [`RegistrySetup`] before
 //! creating chunk layers.
 //! Layers and clients must agree on dimension type IDs and world heights.
 //!
-//! In [`PostStartup`], this registry freezes and writes its entries to the
+//! After [`RegistrySetup`], this registry freezes and writes its entries to the
 //! [`RegistryCodec`]. The entire codec then freezes before clients can join.
 
 use std::ops::{Deref, DerefMut};
@@ -19,16 +19,21 @@ use serde::{Deserialize, Serialize};
 use tracing::error;
 
 use crate::codec::{RegistryCodec, RegistryValue};
-use crate::{Registry, RegistryIdx, RegistrySet};
+use crate::{Registry, RegistryIdx, RegistrySet, RegistrySetup};
 pub struct DimensionTypePlugin;
 
 impl Plugin for DimensionTypePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DimensionTypeRegistry>()
-            .add_systems(PreStartup, load_default_dimension_types)
             .add_systems(
-                PostStartup,
-                freeze_dimension_type_registry.before(RegistrySet),
+                PreStartup,
+                load_default_dimension_types.before(RegistrySetup),
+            )
+            .add_systems(
+                PreStartup,
+                freeze_dimension_type_registry
+                    .after(RegistrySetup)
+                    .before(RegistrySet),
             );
     }
 }
@@ -72,7 +77,7 @@ fn freeze_dimension_type_registry(
     }));
 }
 
-/// Configure this resource in [`Startup`]. Mutable access to its entries
+/// Configure this resource in [`RegistrySetup`]. Mutable access to its entries
 /// panics once the registry is frozen.
 #[derive(Resource, Default, Debug)]
 pub struct DimensionTypeRegistry {
@@ -81,6 +86,10 @@ pub struct DimensionTypeRegistry {
 }
 
 impl DimensionTypeRegistry {
+    pub fn is_frozen(&self) -> bool {
+        self.frozen
+    }
+
     pub const KEY: Ident<&'static str> = ident!("dimension_type");
 }
 
@@ -121,7 +130,7 @@ impl DerefMut for DimensionTypeRegistry {
     fn deref_mut(&mut self) -> &mut Self::Target {
         assert!(
             !self.frozen,
-            "DimensionTypeRegistry is frozen. Configure dimension types during Startup."
+            "DimensionTypeRegistry is frozen. Configure dimension types in RegistrySetup during PreStartup."
         );
         &mut self.reg
     }

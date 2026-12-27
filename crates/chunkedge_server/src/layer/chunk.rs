@@ -125,7 +125,12 @@ impl ChunkLayer {
     pub(crate) const UNLOAD: u8 = 1;
     pub(crate) const OVERWRITE: u8 = 2;
 
-    /// Creates a new chunk layer.
+    /// Creates a new chunk layer using the finalized registry IDs and dimensions.
+    ///
+    /// # Panics
+    ///
+    /// Panics if registration has not finished or the dimension is invalid.
+    /// Create layers in [`Startup`] or later.
     #[track_caller]
     pub fn new(
         dimension_type: Ident<&str>,
@@ -133,6 +138,10 @@ impl ChunkLayer {
         biomes: &BiomeRegistry,
         server: &Server,
     ) -> Self {
+        assert!(
+            dimensions.is_frozen() && biomes.is_frozen(),
+            "registries must be frozen before creating a chunk layer"
+        );
         let dim = &dimensions
             .get(dimension_type)
             .expect("invalid dimension type");

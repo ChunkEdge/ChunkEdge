@@ -22,17 +22,20 @@ pub use tags::{StartupTags, TagsRegistry};
 
 pub struct RegistryPlugin;
 
-/// In [`PostStartup`], the biome and dimension type registries freeze first
-/// and write their entries to the [`RegistryCodec`]. This set then freezes
-/// the entire codec before the server accepts connections.
-///
-/// In [`PostUpdate`], this set refreshes the cached tags packet when tags change.
+/// Register biomes, dimensions, other codec entries and named tags in this
+/// set during [`PreStartup`]. Defaults are loaded before the set runs. All
+/// registry IDs are final by the time [`Startup`] systems can create layers.
+#[derive(SystemSet, Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct RegistrySetup;
+
+/// Finalizes the registry codec in [`PreStartup`] and refreshes the cached
+/// tags packet in [`PostStartup`] and [`PostUpdate`].
 #[derive(SystemSet, Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct RegistrySet;
 
 impl Plugin for RegistryPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(PostUpdate, RegistrySet);
+        app.configure_sets(PreStartup, (RegistrySetup, RegistrySet).chain());
 
         codec::build(app);
         tags::build(app);
@@ -205,9 +208,13 @@ mod tests {
     )]
     fn empty_variant_registry_is_rejected() {
         let mut app = registry_app();
-        app.add_systems(Startup, |mut codec: ResMut<RegistryCodec>| {
-            codec.registry_mut(ident!("frog_variant")).clear();
-        });
+        app.add_systems(
+            PreStartup,
+            (|mut codec: ResMut<RegistryCodec>| {
+                codec.registry_mut(ident!("frog_variant")).clear();
+            })
+            .in_set(RegistrySetup),
+        );
         app.update();
     }
 
@@ -215,11 +222,15 @@ mod tests {
     #[should_panic(expected = "vanilla does not synchronize registry minecraft:villager_type")]
     fn static_registry_cannot_be_replaced() {
         let mut app = registry_app();
-        app.add_systems(Startup, |mut codec: ResMut<RegistryCodec>| {
-            codec
-                .registries_mut()
-                .insert(ident!("villager_type").into(), vec![]);
-        });
+        app.add_systems(
+            PreStartup,
+            (|mut codec: ResMut<RegistryCodec>| {
+                codec
+                    .registries_mut()
+                    .insert(ident!("villager_type").into(), vec![]);
+            })
+            .in_set(RegistrySetup),
+        );
         app.update();
     }
 
@@ -227,8 +238,8 @@ mod tests {
     fn startup_customizations_are_visible_before_login() {
         let mut app = registry_app();
         app.add_systems(
-            Startup,
-            |mut biomes: ResMut<BiomeRegistry>, mut dimensions: ResMut<DimensionTypeRegistry>| {
+            PreStartup,
+            (|mut biomes: ResMut<BiomeRegistry>, mut dimensions: ResMut<DimensionTypeRegistry>| {
                 assert!(biomes.get(ident!("plains")).is_some());
                 assert!(dimensions.get(ident!("overworld")).is_some());
                 biomes
@@ -237,13 +248,14 @@ mod tests {
                 dimensions
                     .insert(ident!("test:sky"), DimensionType::default())
                     .unwrap();
-            },
+            })
+            .in_set(RegistrySetup),
         );
         app.add_systems(
-            PostStartup,
-            (|biomes: Res<BiomeRegistry>,
-              dimensions: Res<DimensionTypeRegistry>,
-              codec: Res<RegistryCodec>| {
+            Startup,
+            |biomes: Res<BiomeRegistry>,
+             dimensions: Res<DimensionTypeRegistry>,
+             codec: Res<RegistryCodec>| {
                 let biome = biomes.index_of(ident!("test:grove")).unwrap();
                 let dimension = dimensions.index_of(ident!("test:sky")).unwrap();
                 assert_eq!(
@@ -258,8 +270,7 @@ mod tests {
                         .as_str(),
                     "test:sky"
                 );
-            })
-            .after(RegistrySet),
+            },
         );
         app.update();
     }
@@ -268,8 +279,8 @@ mod tests {
     fn startup_can_extend_default_biome_tags() {
         let mut app = registry_app();
         app.add_systems(
-            Startup,
-            |mut tags: ResMut<StartupTags>, mut biomes: ResMut<BiomeRegistry>| {
+            PreStartup,
+            (|mut tags: ResMut<StartupTags>, mut biomes: ResMut<BiomeRegistry>| {
                 biomes.remove(ident!("bamboo_jungle")).unwrap();
                 biomes
                     .insert(ident!("test:mesa"), Biome::default())
@@ -280,7 +291,8 @@ mod tests {
                     .get_mut("minecraft:is_badlands")
                     .unwrap()
                     .push(ident!("test:mesa").into());
-            },
+            })
+            .in_set(RegistrySetup),
         );
         app.update();
         let entries = app
@@ -307,10 +319,10 @@ mod tests {
     fn default_tags_follow_final_registry_ids() {
         let mut app = registry_app();
         app.add_systems(
-            Startup,
-            |mut codec: ResMut<RegistryCodec>,
-             mut tags: ResMut<StartupTags>,
-             mut biomes: ResMut<BiomeRegistry>| {
+            PreStartup,
+            (|mut codec: ResMut<RegistryCodec>,
+              mut tags: ResMut<StartupTags>,
+              mut biomes: ResMut<BiomeRegistry>| {
                 codec.registry_mut(ident!("damage_type")).swap(0, 1);
                 biomes.remove(ident!("wooded_badlands"));
                 let group = tags.dynamic.get_mut("minecraft:worldgen/biome").unwrap();
@@ -319,7 +331,8 @@ mod tests {
                     ident!("minecraft:is_forest").into(),
                     vec![ident!("plains").into()],
                 );
-            },
+            })
+            .in_set(RegistrySetup),
         );
         app.update();
         let codec = app.world().resource::<RegistryCodec>();

@@ -136,6 +136,7 @@ pub mod prelude {
     pub use chunkedge_player_list::{PlayerList, PlayerListEntry};
     pub use chunkedge_registry::biome::{Biome, BiomeId, BiomeRegistry};
     pub use chunkedge_registry::dimension_type::{DimensionType, DimensionTypeRegistry};
+    pub use chunkedge_registry::{RegistrySetup, StartupTags};
     pub use chunkedge_server::action::{DiggingMessage, DiggingState};
     pub use chunkedge_server::block::{BlockKind, BlockState, PropName, PropValue};
     pub use chunkedge_server::client::{

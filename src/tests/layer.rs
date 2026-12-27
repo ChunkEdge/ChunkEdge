@@ -19,6 +19,25 @@ use crate::testing::ScenarioSingleClient;
 use crate::{BlockState, ChunkView, Despawned, Server};
 
 #[test]
+#[should_panic(expected = "registries must be frozen before creating a chunk layer")]
+fn cannot_create_layers_while_registering_biomes() {
+    use crate::prelude::*;
+
+    let mut app = App::new();
+    crate::testing::add_plugins(&mut app);
+    app.add_systems(
+        PreStartup,
+        (|dimensions: Res<DimensionTypeRegistry>,
+          biomes: Res<BiomeRegistry>,
+          server: Res<Server>| {
+            ChunkLayer::new(ident!("overworld"), &dimensions, &biomes, &server);
+        })
+        .in_set(RegistrySetup),
+    );
+    app.update();
+}
+
+#[test]
 fn chunk_layer_switching() {
     let ScenarioSingleClient {
         mut app,

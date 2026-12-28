@@ -23,21 +23,43 @@ type TagGroup<T> = BTreeMap<Ident<String>, Vec<T>>;
 
 /// Tags available in [`crate::RegistrySetup`]. Dynamic registry IDs can change until
 /// registration finishes, so their members are identified by name.
-#[derive(Resource, Debug, Deserialize)]
+/// Removing a default tag clears its members while keeping its name bound
+/// for registry entries that reference it.
+#[derive(Resource, Clone, Debug, Deserialize)]
 pub struct StartupTags {
     pub dynamic: BTreeMap<Ident<String>, TagGroup<Ident<String>>>,
     pub static_groups: RegistryMap,
 }
 
+static DEFAULT_TAGS: LazyLock<StartupTags> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../extracted/tags.json"))
+        .expect("tags.json must have expected structure")
+});
+
 impl Default for StartupTags {
     fn default() -> Self {
-        serde_json::from_str(include_str!("../extracted/tags.json"))
-            .expect("tags.json must have expected structure")
+        DEFAULT_TAGS.clone()
+    }
+}
+
+fn restore_definitions<T>(
+    groups: &mut BTreeMap<Ident<String>, TagGroup<T>>,
+    defaults: &BTreeMap<Ident<String>, TagGroup<T>>,
+) {
+    for (registry, tags) in defaults {
+        let group = groups.entry(registry.clone()).or_default();
+        for name in tags.keys() {
+            if !group.contains_key(name) {
+                group.insert(name.clone(), Vec::new());
+            }
+        }
     }
 }
 
 impl StartupTags {
-    pub(super) fn resolve(self, codec: &RegistryCodec) -> TagsRegistry {
+    pub(super) fn resolve(mut self, codec: &RegistryCodec) -> TagsRegistry {
+        restore_definitions(&mut self.dynamic, &DEFAULT_TAGS.dynamic);
+        restore_definitions(&mut self.static_groups, &DEFAULT_TAGS.static_groups);
         let mut groups = self.static_groups;
         for (registry, tags) in self.dynamic {
             if !codec.registries().contains_key(&registry) {

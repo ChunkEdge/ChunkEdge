@@ -358,6 +358,35 @@ mod tests {
     }
 
     #[test]
+    fn removing_startup_tags_keeps_dimension_references_bound() {
+        use chunkedge_protocol::{PacketDecoder, packets::configuration::UpdateTagsS2c};
+
+        for whole_group in [false, true] {
+            let mut app = registry_app();
+            let mut tags = app.world_mut().resource_mut::<StartupTags>();
+            let timeline = "minecraft:timeline";
+            let overworld = "minecraft:in_overworld";
+            if whole_group {
+                tags.dynamic.remove(timeline).unwrap();
+            } else {
+                tags.dynamic
+                    .get_mut(timeline)
+                    .unwrap()
+                    .remove(overworld)
+                    .unwrap();
+            }
+            app.update();
+
+            let tags = app.world().resource::<TagsRegistry>();
+            let mut decoder = PacketDecoder::new();
+            decoder.queue_slice(tags.configuration_packet().unwrap());
+            let frame = decoder.try_next_packet().unwrap().unwrap();
+            let packet = frame.decode::<UpdateTagsS2c>().unwrap();
+            assert!(packet.groups[timeline][overworld].is_empty());
+        }
+    }
+
+    #[test]
     fn clearing_timeline_tags_keeps_references_bound_in_both_phases() {
         use chunkedge_protocol::{
             PacketDecoder,
@@ -486,7 +515,7 @@ mod tests {
             names(biomes, "minecraft:is_badlands"),
             ["minecraft:badlands", "minecraft:eroded_badlands"]
         );
-        assert!(!tags.registries[biomes].contains_key("minecraft:is_beach"));
+        assert!(names(biomes, "minecraft:is_beach").is_empty());
         assert_eq!(names(biomes, "minecraft:is_forest"), ["minecraft:plains"]);
         let explosions = names("minecraft:damage_type", "minecraft:is_explosion");
         assert!(explosions.contains(&"minecraft:bad_respawn_point"));

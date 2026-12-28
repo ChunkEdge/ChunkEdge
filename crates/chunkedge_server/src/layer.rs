@@ -18,7 +18,7 @@ macro_rules! layer_writer {
 
 // Chunk and entity layers use the same six audience filters.
 macro_rules! impl_layer_writers {
-    ($layer:ident, $($threshold:ident).+, $radius:ident) => {
+    ($layer:ident, $($threshold:ident).+) => {
         layer_writer!($layer, w, w, w.$($threshold).+, send_global_packets, GlobalMsg::Packet);
         layer_writer!(ExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_global_packets,
             GlobalMsg::PacketExcept { except: w.except });
@@ -27,9 +27,9 @@ macro_rules! impl_layer_writers {
         layer_writer!(ViewExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
             LocalMsg::PacketAtExcept { pos: w.pos, except: w.except });
         layer_writer!(RadiusWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::RadiusAt { center: w.center, radius_squared: w.$radius });
+            LocalMsg::RadiusAt { center: w.center, radius_squared: SquaredRadius::new(w.radius) });
         layer_writer!(RadiusExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::RadiusAtExcept { center: w.center, radius_squared: w.$radius, except: w.except });
+            LocalMsg::RadiusAtExcept { center: w.center, radius_squared: SquaredRadius::new(w.radius), except: w.except });
     };
 }
 
@@ -47,6 +47,25 @@ use chunkedge_protocol::{BlockPos, ChunkPos, Ident};
 use chunkedge_registry::{BiomeRegistry, DimensionTypeRegistry};
 use chunkedge_server_common::Server;
 pub use entity::EntityLayer;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct SquaredRadius(u64);
+
+impl SquaredRadius {
+    fn new(radius: u32) -> Self {
+        Self(u64::from(radius).pow(2))
+    }
+
+    pub(crate) fn contains(self, center: BlockPos, pos: BlockPos) -> bool {
+        let dx = u64::from(center.x.abs_diff(pos.x));
+        let dy = u64::from(center.y.abs_diff(pos.y));
+        let dz = u64::from(center.z.abs_diff(pos.z));
+        dx.pow(2)
+            .saturating_add(dy.pow(2))
+            .saturating_add(dz.pow(2))
+            <= self.0
+    }
+}
 
 pub struct LayerPlugin;
 

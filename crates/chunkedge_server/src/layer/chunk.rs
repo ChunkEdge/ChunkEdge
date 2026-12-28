@@ -28,7 +28,7 @@ pub use unloaded::UnloadedChunk;
 
 use super::bvh::GetChunkPos;
 use super::message::Messages;
-use super::{Layer, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::{Layer, SquaredRadius, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 
 /// A [`Component`] containing the [chunks](LoadedChunk) and [dimension
 /// information](chunkedge_registry::dimension_type::DimensionTypeId) of a
@@ -85,11 +85,11 @@ pub(crate) enum LocalMsg {
     },
     RadiusAt {
         center: BlockPos,
-        radius_squared: u32,
+        radius_squared: SquaredRadius,
     },
     RadiusAtExcept {
         center: BlockPos,
-        radius_squared: u32,
+        radius_squared: SquaredRadius,
         except: Entity,
     },
     /// Instruct clients to load or unload the chunk at `pos`. Loading and
@@ -509,7 +509,7 @@ impl Layer for ChunkLayer {
     }
 }
 
-impl_layer_writers!(ChunkLayer, info.threshold, radius);
+impl_layer_writers!(ChunkLayer, info.threshold);
 
 pub struct ExceptWriter<'a> {
     layer: &'a mut ChunkLayer,

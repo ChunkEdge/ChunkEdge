@@ -52,6 +52,57 @@ fn registry_setup_consumes_mutable_resources_before_layer_creation() {
 }
 
 #[test]
+fn layer_broadcasts_use_block_radii_and_include_the_boundary() {
+    use crate::layer::Layer;
+    use crate::protocol::{BlockPos, WritePacket, packets::play::KeepAliveS2c};
+
+    let ScenarioSingleClient {
+        mut app,
+        layer,
+        client,
+        mut helper,
+    } = ScenarioSingleClient::new();
+    app.update();
+    helper.clear_received();
+
+    fn broadcast(layer: &mut impl Layer, client: bevy_ecs::entity::Entity) {
+        for distance in [5, 10, 11] {
+            layer
+                .radius_writer(BlockPos::new(distance, 0, 0), 10)
+                .write_packet(&KeepAliveS2c {
+                    id: distance.into(),
+                });
+        }
+        let center = BlockPos::new(5, 0, 0);
+        layer
+            .radius_except_writer(center, 10, client)
+            .write_packet(&KeepAliveS2c { id: 12 });
+        layer
+            .radius_except_writer(center, 10, bevy_ecs::entity::Entity::PLACEHOLDER)
+            .write_packet(&KeepAliveS2c { id: 13 });
+    }
+
+    broadcast(
+        &mut *app.world_mut().get_mut::<ChunkLayer>(layer).unwrap(),
+        client,
+    );
+    broadcast(
+        &mut *app.world_mut().get_mut::<EntityLayer>(layer).unwrap(),
+        client,
+    );
+    app.update();
+    let mut ids = helper
+        .collect_received()
+        .0
+        .iter()
+        .filter(|frame| frame.id == KeepAliveS2c::ID)
+        .map(|frame| frame.decode::<KeepAliveS2c>().unwrap().id)
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, [5, 5, 10, 10, 13, 13]);
+}
+
+#[test]
 fn chunk_layer_switching() {
     let ScenarioSingleClient {
         mut app,

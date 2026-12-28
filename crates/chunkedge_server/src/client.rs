@@ -716,13 +716,6 @@ fn handle_layer_messages(
             let block_pos = BlockPos::from(old_view.old_pos.get());
             let old_view = old_view.get();
 
-            fn in_radius(p0: BlockPos, p1: BlockPos, radius_squared: u32) -> bool {
-                let dist_squared =
-                    (p1.x - p0.x).pow(2) + (p1.y - p0.y).pow(2) + (p1.z - p0.z).pow(2);
-
-                dist_squared as u32 <= radius_squared
-            }
-
             // Chunk layer messages
             if let Ok(chunk_layer) = chunk_layers.get(old_visible_chunk_layer.get()) {
                 let messages = chunk_layer.messages();
@@ -757,7 +750,7 @@ fn handle_layer_messages(
                         center,
                         radius_squared,
                     } => {
-                        if in_radius(block_pos, center, radius_squared) {
+                        if radius_squared.contains(center, block_pos) {
                             client.write_packet_batch(payload);
                         }
                     }
@@ -766,7 +759,7 @@ fn handle_layer_messages(
                         radius_squared,
                         except,
                     } => {
-                        if self_entity != except && in_radius(block_pos, center, radius_squared) {
+                        if self_entity != except && radius_squared.contains(center, block_pos) {
                             client.write_packet_batch(payload);
                         }
                     }
@@ -914,7 +907,7 @@ fn handle_layer_messages(
                             center,
                             radius_squared,
                         } => {
-                            if in_radius(block_pos, center, radius_squared) {
+                            if radius_squared.contains(center, block_pos) {
                                 client.write_packet_batch(payload);
                             }
                         }
@@ -923,8 +916,7 @@ fn handle_layer_messages(
                             radius_squared,
                             except,
                         } => {
-                            if self_entity != except && in_radius(block_pos, center, radius_squared)
-                            {
+                            if self_entity != except && radius_squared.contains(center, block_pos) {
                                 client.write_packet_batch(payload);
                             }
                         }

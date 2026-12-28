@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 
 use super::bvh::GetChunkPos;
 use super::message::Messages;
-use super::{Layer, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::{Layer, SquaredRadius, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 use crate::client::Client;
 
 /// A [`Component`] containing Minecraft entities.
@@ -63,12 +63,12 @@ pub(crate) enum LocalMsg {
     /// Send packet data to all clients in a sphere.
     RadiusAt {
         center: BlockPos,
-        radius_squared: u32,
+        radius_squared: SquaredRadius,
     },
     /// Send packet data to all clients in a sphere, except the client `except`.
     RadiusAtExcept {
         center: BlockPos,
-        radius_squared: u32,
+        radius_squared: SquaredRadius,
         except: Entity,
     },
 }
@@ -160,7 +160,7 @@ impl Layer for EntityLayer {
         RadiusWriter {
             layer: self,
             center: center.into(),
-            radius_squared: radius.saturating_mul(radius),
+            radius,
         }
     }
 
@@ -173,13 +173,13 @@ impl Layer for EntityLayer {
         RadiusExceptWriter {
             layer: self,
             center: center.into(),
-            radius_squared: radius.saturating_mul(radius),
+            radius,
             except,
         }
     }
 }
 
-impl_layer_writers!(EntityLayer, threshold, radius_squared);
+impl_layer_writers!(EntityLayer, threshold);
 
 pub struct ExceptWriter<'a> {
     layer: &'a mut EntityLayer,
@@ -200,13 +200,13 @@ pub struct ViewExceptWriter<'a> {
 pub struct RadiusWriter<'a> {
     layer: &'a mut EntityLayer,
     center: BlockPos,
-    radius_squared: u32,
+    radius: u32,
 }
 
 pub struct RadiusExceptWriter<'a> {
     layer: &'a mut EntityLayer,
     center: BlockPos,
-    radius_squared: u32,
+    radius: u32,
     except: Entity,
 }
 

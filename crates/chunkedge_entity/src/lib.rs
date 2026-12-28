@@ -598,7 +598,15 @@ mod variant_tests {
     #[test]
     fn tracked_variants_follow_registry_order() {
         let mut app = App::new();
-        let mut codec = chunkedge_registry::StartupCodec::default();
+        use chunkedge_server_common::{ServerPlugin, ServerSettings};
+        app.insert_resource(ServerSettings {
+            compression_threshold: chunkedge_protocol::CompressionThreshold(-1),
+            ..Default::default()
+        });
+        app.add_plugins((ServerPlugin, chunkedge_registry::RegistryPlugin));
+        let mut codec = app
+            .world_mut()
+            .resource_mut::<chunkedge_registry::StartupCodec>();
         let entries = codec.registries_mut();
         entries
             .get_mut("minecraft:frog_variant")
@@ -617,7 +625,6 @@ mod variant_tests {
         data.insert("width", 3);
         data.insert("height", 2);
         paintings.insert(0, custom);
-        app.insert_resource(codec.finalize());
         add_tracked_data_systems(&mut app);
         let frog = app
             .world_mut()

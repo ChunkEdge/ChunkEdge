@@ -44,6 +44,7 @@ pub(super) fn load(codec: &StartupCodec) -> StartupDimensionTypes {
 }
 
 #[derive(Resource, Debug)]
+#[component(immutable)]
 pub struct DimensionTypeRegistry {
     reg: StartupDimensionTypes,
 }

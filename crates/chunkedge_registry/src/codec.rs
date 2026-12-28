@@ -16,7 +16,21 @@ pub struct StartupCodec {
 }
 
 /// Final registry entries and network IDs sent to joining clients.
+/// Only registry setup can produce a codec. Bevy rejects mutable access after setup.
+///
+/// ```compile_fail
+/// use bevy_ecs::world::World;
+/// use chunkedge_registry::RegistryCodec;
+/// fn replace(world: &mut World, other: RegistryCodec) {
+///     *world.resource_mut::<RegistryCodec>() = other;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// let codec = chunkedge_registry::RegistryCodec::default();
+/// ```
 #[derive(Resource, Debug)]
+#[component(immutable)]
 pub struct RegistryCodec {
     registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
     ids: EntryIds,
@@ -108,15 +122,13 @@ impl Default for StartupCodec {
 }
 
 impl StartupCodec {
-    pub fn finalize(self) -> RegistryCodec {
-        let codec = self;
+    pub(super) fn finalize(self) -> RegistryCodec {
         // RegistryDataLoader only loads synchronized registries and requires
         // every animal, sound and painting variant registry to be nonempty.
-        for key in &codec.synchronized {
+        for key in &self.synchronized {
             if key.as_str().ends_with("_variant") {
                 assert!(
-                    codec
-                        .registries
+                    self.registries
                         .get(key)
                         .is_some_and(|entries| !entries.is_empty()),
                     "variant registry {key} must contain at least one entry"
@@ -124,9 +136,9 @@ impl StartupCodec {
             }
         }
         let mut ids = BTreeMap::new();
-        for (key, entries) in &codec.registries {
+        for (key, entries) in &self.registries {
             assert!(
-                codec.synchronized.contains(key),
+                self.synchronized.contains(key),
                 "vanilla does not synchronize registry {key}"
             );
             let mut names = BTreeMap::new();
@@ -140,7 +152,7 @@ impl StartupCodec {
             ids.insert(key.clone(), names);
         }
         RegistryCodec {
-            registries: codec.registries,
+            registries: self.registries,
             ids,
         }
     }

@@ -19,22 +19,36 @@ use crate::testing::ScenarioSingleClient;
 use crate::{BlockState, ChunkView, Despawned, Server};
 
 #[test]
-#[should_panic(expected = "registries must be frozen before creating a chunk layer")]
-fn cannot_create_layers_while_registering_biomes() {
+fn registry_setup_consumes_mutable_resources_before_layer_creation() {
     use crate::prelude::*;
+    use bevy_ecs::component::Immutable;
+    use chunkedge_registry::RegistryCodec;
+
+    fn assert_immutable<T: Resource<Mutability = Immutable>>() {}
+    assert_immutable::<RegistryCodec>();
+    assert_immutable::<BiomeRegistry>();
+    assert_immutable::<DimensionTypeRegistry>();
 
     let mut app = App::new();
     crate::testing::add_plugins(&mut app);
     app.add_systems(
         PreStartup,
-        (|dimensions: Res<DimensionTypeRegistry>,
-          biomes: Res<BiomeRegistry>,
-          server: Res<Server>| {
-            ChunkLayer::new(ident!("overworld"), &dimensions, &biomes, &server);
+        (|world: &World| {
+            assert!(!world.contains_resource::<RegistryCodec>());
+            assert!(!world.contains_resource::<BiomeRegistry>());
+            assert!(!world.contains_resource::<DimensionTypeRegistry>());
         })
         .in_set(RegistrySetup),
     );
     app.update();
+    let world = app.world();
+    assert!(!world.contains_resource::<StartupCodec>());
+    assert!(!world.contains_resource::<StartupBiomes>());
+    assert!(!world.contains_resource::<StartupDimensionTypes>());
+    assert!(!world.contains_resource::<StartupTags>());
+    assert!(world.contains_resource::<RegistryCodec>());
+    assert!(world.contains_resource::<BiomeRegistry>());
+    assert!(world.contains_resource::<DimensionTypeRegistry>());
 }
 
 #[test]

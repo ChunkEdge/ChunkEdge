@@ -43,6 +43,7 @@ pub(super) fn load(codec: &StartupCodec) -> StartupBiomes {
 }
 
 #[derive(Resource, Debug)]
+#[component(immutable)]
 pub struct BiomeRegistry {
     reg: StartupBiomes,
 }

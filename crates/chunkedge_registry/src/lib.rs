@@ -314,7 +314,23 @@ mod tests {
 
     #[test]
     fn startup_customizations_are_visible_before_login() {
+        use bevy_ecs::component::Immutable;
+
+        fn assert_immutable<T: Resource<Mutability = Immutable>>() {}
+        assert_immutable::<RegistryCodec>();
+        assert_immutable::<BiomeRegistry>();
+        assert_immutable::<DimensionTypeRegistry>();
+
         let mut app = registry_app();
+        app.add_systems(
+            PreStartup,
+            (|world: &World| {
+                assert!(!world.contains_resource::<RegistryCodec>());
+                assert!(!world.contains_resource::<BiomeRegistry>());
+                assert!(!world.contains_resource::<DimensionTypeRegistry>());
+            })
+            .in_set(RegistrySetup),
+        );
         app.add_systems(
             PreStartup,
             (|mut biomes: ResMut<StartupBiomes>,
@@ -334,27 +350,30 @@ mod tests {
             })
             .in_set(RegistrySetup),
         );
-        app.add_systems(
-            Startup,
-            |biomes: Res<BiomeRegistry>,
-             dimensions: Res<DimensionTypeRegistry>,
-             codec: Res<RegistryCodec>| {
-                let biome = biomes.index_of(ident!("test:grove")).unwrap();
-                let dimension = dimensions.index_of(ident!("test:sky")).unwrap();
-                assert_eq!(
-                    codec.registry(BiomeRegistry::KEY)[biome.to_index()]
-                        .name
-                        .as_str(),
-                    "test:grove"
-                );
-                assert_eq!(
-                    codec.registry(DimensionTypeRegistry::KEY)[dimension.to_index()]
-                        .name
-                        .as_str(),
-                    "test:sky"
-                );
-            },
-        );
+        app.add_systems(Startup, |world: &World| {
+            assert!(!world.contains_resource::<StartupCodec>());
+            assert!(!world.contains_resource::<StartupBiomes>());
+            assert!(!world.contains_resource::<StartupDimensionTypes>());
+            assert!(!world.contains_resource::<StartupTags>());
+
+            let codec = world.resource::<RegistryCodec>();
+            let biomes = world.resource::<BiomeRegistry>();
+            let dimensions = world.resource::<DimensionTypeRegistry>();
+            let biome = biomes.index_of(ident!("test:grove")).unwrap();
+            let dimension = dimensions.index_of(ident!("test:sky")).unwrap();
+            assert_eq!(
+                codec.registry(BiomeRegistry::KEY)[biome.to_index()]
+                    .name
+                    .as_str(),
+                "test:grove"
+            );
+            assert_eq!(
+                codec.registry(DimensionTypeRegistry::KEY)[dimension.to_index()]
+                    .name
+                    .as_str(),
+                "test:sky"
+            );
+        });
         app.update();
     }
 

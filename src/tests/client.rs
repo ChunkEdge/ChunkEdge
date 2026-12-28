@@ -279,7 +279,7 @@ fn runtime_tag_updates_reach_existing_and_joining_clients_once() {
     app.update();
     let packets = helper.collect_received();
     let update = packets.first::<UpdateTagsS2c>();
-    assert!(update.groups[block.as_str()].is_empty());
+    assert!(update.groups[block.as_str()].values().all(Vec::is_empty));
 }
 
 #[test]

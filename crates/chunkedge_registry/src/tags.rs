@@ -58,9 +58,18 @@ impl StartupTags {
                 .collect();
             groups.insert(registry, entries);
         }
+        let definitions = groups
+            .iter()
+            .filter(|(key, _)| {
+                STATIC_REGISTRIES.contains(key.as_str()) || codec.registries().contains_key(*key)
+            })
+            .map(|(key, group)| (key.clone(), group.keys().cloned().collect()))
+            .collect();
         TagsRegistry {
             registries: groups,
-            ..Default::default()
+            definitions,
+            play: PacketBatch::default(),
+            configuration: PacketBatch::default(),
         }
     }
 }
@@ -71,10 +80,12 @@ impl StartupTags {
 /// Edit [`Self::registries`] during [`Update`] to send the new tags to all
 /// connected clients in [`PostUpdate`].
 /// Use [`StartupTags`] while registering entries.
-#[derive(Debug, Resource, Default)]
+/// Removing a startup tag clears its members. Its name must remain bound
+/// because a registry definition may refer to it. Runtime additions can be removed.
+#[derive(Debug, Resource)]
 pub struct TagsRegistry {
     pub registries: RegistryMap,
-    known_groups: BTreeSet<Ident<String>>,
+    definitions: BTreeMap<Ident<String>, Vec<Ident<String>>>,
     play: PacketBatch,
     configuration: PacketBatch,
 }
@@ -129,13 +140,19 @@ fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMu
         }
         valid
     });
-    tags.known_groups.extend(tags.registries.keys().cloned());
-
-    // Clients keep tags for groups omitted from the packet. Send an empty
-    // group to clear its tags, even if a client is still joining.
-    for id in &tags.known_groups {
-        if !tags.registries.contains_key(id) {
-            tags.registries.insert(id.clone(), Default::default());
+    // Clients retain omitted groups. Remember runtime groups too, but only
+    // startup definitions can be referenced by the finalized registries.
+    for id in tags.registries.keys() {
+        if !tags.definitions.contains_key(id) {
+            tags.definitions.insert(id.clone(), Vec::new());
+        }
+    }
+    for (id, names) in &tags.definitions {
+        let group = tags.registries.entry(id.clone()).or_default();
+        for name in names {
+            if !group.contains_key(name) {
+                group.insert(name.clone(), Vec::new());
+            }
         }
     }
 

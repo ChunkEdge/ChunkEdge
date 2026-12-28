@@ -318,6 +318,42 @@ mod tests {
     }
 
     #[test]
+    fn clearing_timeline_tags_keeps_references_bound_in_both_phases() {
+        use chunkedge_protocol::{
+            PacketDecoder,
+            packets::{configuration, play},
+        };
+        let mut app = registry_app();
+        app.update();
+        let timeline = "minecraft:timeline";
+        let overworld = "minecraft:in_overworld";
+        assert!(!app.world().resource::<TagsRegistry>().registries[timeline][overworld].is_empty());
+        for whole_group in [false, true] {
+            let mut tags = app.world_mut().resource_mut::<TagsRegistry>();
+            if whole_group {
+                tags.registries.remove(timeline).unwrap();
+            } else {
+                tags.registries
+                    .get_mut(timeline)
+                    .unwrap()
+                    .remove(overworld)
+                    .unwrap();
+            }
+            app.update();
+            let tags = app.world().resource::<TagsRegistry>();
+            let mut decoder = PacketDecoder::new();
+            decoder.queue_slice(tags.configuration_packet().unwrap());
+            decoder.queue_slice(tags.sync_tags_packet().unwrap());
+            let frame = decoder.try_next_packet().unwrap().unwrap();
+            let config = frame.decode::<configuration::UpdateTagsS2c>().unwrap();
+            assert!(config.groups[timeline][overworld].is_empty());
+            let frame = decoder.try_next_packet().unwrap().unwrap();
+            let play = frame.decode::<play::UpdateTagsS2c>().unwrap();
+            assert_eq!(play.groups, config.groups);
+        }
+    }
+
+    #[test]
     fn startup_can_extend_default_biome_tags() {
         let mut app = registry_app();
         app.add_systems(

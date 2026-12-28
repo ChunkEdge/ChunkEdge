@@ -2,7 +2,7 @@
 use chunkedge_binary::{Decode, Encode, VarInt};
 
 use super::{configuration, play};
-use crate::entity_movement::{DeltaStep, PositionDelta, PositionPath};
+use crate::entity_movement::{DeltaStep, MovementSteps, PositionDelta, PositionPath, PositionStep};
 
 fn check<'a, T: Decode<'a> + Encode>(bytes: &'a [u8]) -> T {
     let mut input = bytes;
@@ -69,6 +69,17 @@ fn commands_use_numeric_suggestions_and_parser_options() {
 }
 
 #[test]
+fn stepped_movement_requires_a_destination() {
+    assert!(MovementSteps::<PositionStep>::try_from(Vec::new()).is_err());
+    assert!(MovementSteps::<DeltaStep>::try_from(Vec::new()).is_err());
+    // Absolute stepped path, zero steps, start immediately.
+    assert!(PositionPath::decode(&mut &[1, 0, 1][..]).is_err());
+    // A zero relative step count still encodes a linear delta.
+    let packet = check::<play::MoveEntityPosS2c>(&[7, 0, 0, 1, 0, 2, 0, 3]);
+    assert_eq!(packet.delta, PositionDelta::Linear([1, 2, 3]));
+}
+
+#[test]
 fn stepped_movement_flags_follow_the_vanilla_field_order() {
     // Relative movement puts the flag before the steps.
     let delta = check::<play::MoveEntityPosS2c>(&[7, 3, 1, 2, 0, 1, 0, 2, 0, 3]);
@@ -79,7 +90,9 @@ fn stepped_movement_flags_follow_the_vanilla_field_order() {
             steps: vec![DeltaStep {
                 tick_offset: VarInt(2),
                 delta: [1, 2, 3]
-            }],
+            }]
+            .try_into()
+            .unwrap(),
             start_immediately: true,
         }
     );

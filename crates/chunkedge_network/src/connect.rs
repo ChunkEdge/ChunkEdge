@@ -676,6 +676,72 @@ fn parse_velocity_player_info(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn login_acknowledgement_and_compressed_configuration_share_a_buffer()
+    -> anyhow::Result<()> {
+        use crate::{NetworkPlugin, NetworkSettings};
+        use chunkedge_server::{ServerPlugin, ServerSettings};
+        use tokio::io::AsyncWriteExt;
+
+        let threshold = CompressionThreshold(1);
+        let mut app = bevy_app::App::new();
+        app.insert_resource(ServerSettings {
+            compression_threshold: threshold,
+            ..Default::default()
+        });
+        app.insert_resource(NetworkSettings {
+            connection_mode: ConnectionMode::Offline,
+            tokio_handle: Some(tokio::runtime::Handle::current()),
+            ..Default::default()
+        });
+        app.add_plugins((ServerPlugin, NetworkPlugin));
+        let shared = app.world().resource::<SharedNetworkState>();
+        *shared.0.tags_packet.write().unwrap() = Some(Bytes::new());
+
+        // Queue one read explicitly so TCP segmentation cannot hide a framing error.
+        let mut client = PacketEncoder::new();
+        client.append_packet(&HelloC2s {
+            username: Bounded("Tester"),
+            profile_id: Uuid::nil(),
+        })?;
+        client.append_packet(&LoginAcknowledgedC2s)?;
+        client.set_compression(threshold);
+        client.append_packet(&ClientInformationC2s {
+            locale: Bounded("en_us"),
+            view_distance: 12,
+            chat_mode: Default::default(),
+            chat_colors: true,
+            displayed_skin_parts: Default::default(),
+            main_arm: Default::default(),
+            enable_text_filtering: false,
+            allow_server_listings: true,
+            particle_mode: Default::default(),
+        })?;
+        client.append_packet(&SelectKnownPacksC2s {
+            packs: Bounded(vec![]),
+        })?;
+        client.append_packet(&FinishConfigurationC2s)?;
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_bytes(client.take()?);
+
+        // Only the server writes to the socket. An unexpected read gets EOF.
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let mut peer = TcpStream::connect(listener.local_addr()?).await?;
+        let (stream, addr) = listener.accept().await?;
+        peer.shutdown().await?;
+        let mut io = PacketIo::new(stream, PacketEncoder::new(), decoder);
+        let handshake = HandshakeData {
+            protocol_version: PROTOCOL_VERSION,
+            ..Default::default()
+        };
+        let (info, _cleanup) = handle_login(shared, &mut io, addr, handshake, Bytes::new())
+            .await?
+            .expect("offline login should succeed");
+        assert_eq!(info.locale, "en_us");
+        assert_eq!(info.view_distance, 12);
+        Ok(())
+    }
+
     #[test]
     fn configuration_preserves_custom_registry_entries_and_ids() -> anyhow::Result<()> {
         use chunkedge_protocol::packets::configuration::UpdateTagsS2c;

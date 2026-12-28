@@ -8,9 +8,7 @@ use chunkedge_protocol::{
 use tracing::warn;
 
 /// Cache for all the tracked data of an entity. Used for the
-/// [`SetEntityDataS2c`][packet] packet.
-///
-/// [packet]: chunkedge_protocol::packets::play::SetEntityDataS2c
+/// [`SetEntityDataS2c`] packet.
 #[derive(Component, Default, Debug)]
 pub struct TrackedData {
     init_data: Vec<u8>,
@@ -24,10 +22,8 @@ pub struct TrackedData {
 
 impl TrackedData {
     /// Returns initial tracked data for the entity, ready to be sent in the
-    /// [`SetEntityDataS2c`][packet] packet. This is used when the entity
+    /// [`SetEntityDataS2c`] packet. This is used when the entity
     /// enters the view of a client.
-    ///
-    /// [packet]: chunkedge_protocol::packets::play::SetEntityDataS2c
     pub fn init_data(&self) -> Result<Option<&[u8]>, &anyhow::Error> {
         if let Some((_, err)) = self.init_errors.first() {
             return Err(err);
@@ -40,10 +36,8 @@ impl TrackedData {
     }
 
     /// Contains updated tracked data for the entity, ready to be sent in the
-    /// [`SetEntityDataS2c`][packet] packet. This is used when tracked
+    /// [`SetEntityDataS2c`] packet. This is used when tracked
     /// data is changed and the client is already in view of the entity.
-    ///
-    /// [packet]: chunkedge_protocol::packets::play::SetEntityDataS2c
     pub fn update_data(&self) -> Result<Option<&[u8]>, &anyhow::Error> {
         if let Some(err) = self.update_error.as_ref() {
             return Err(err);

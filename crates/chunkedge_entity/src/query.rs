@@ -7,8 +7,7 @@ use chunkedge_math::DVec3;
 use chunkedge_protocol::encode::WritePacket;
 use chunkedge_protocol::packets::play::{
     AddEntityS2c, AnimateS2c, EntityEventS2c, EntityPositionSyncS2c, MoveEntityPosRotS2c,
-    MoveEntityPosS2c, MoveEntityRotS2c, RotateHeadS2c, SetEntityDataS2c, SetEntityMotionS2c,
-    UpdateAttributesS2c,
+    MoveEntityPosS2c, MoveEntityRotS2c, RotateHeadS2c, SetEntityMotionS2c, UpdateAttributesS2c,
 };
 use chunkedge_protocol::{ByteAngle, VarInt};
 use chunkedge_server_common::UniqueId;
@@ -57,12 +56,8 @@ impl EntityInitQueryItem<'_, '_> {
             }),
         }
 
-        if let Some(init_data) = self.tracked_data.init_data() {
-            writer.write_packet(&SetEntityDataS2c {
-                entity_id: self.entity_id.get().into(),
-                tracked_values: init_data.into(),
-            });
-        }
+        self.tracked_data
+            .write_init(&mut writer, self.entity_id.get().into());
     }
 }
 
@@ -152,12 +147,7 @@ impl UpdateEntityQueryItem<'_, '_> {
             });
         }
 
-        if let Some(update_data) = self.tracked_data.update_data() {
-            writer.write_packet(&SetEntityDataS2c {
-                entity_id,
-                tracked_values: update_data.into(),
-            });
-        }
+        self.tracked_data.write_update(&mut writer, entity_id);
 
         if self.statuses.0 != 0 {
             for i in 0..mem::size_of_val(self.statuses) {

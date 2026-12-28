@@ -33,8 +33,7 @@ use chunkedge_protocol::packets::play::level_particles_s2c::Particle;
 use chunkedge_protocol::packets::play::{
     ChunksBiomesS2c, DisconnectS2c, EntityEventS2c, ForgetLevelChunkS2c, GameEventS2c,
     LevelParticlesS2c, PlayerCombatKillS2c, RemoveEntitiesS2c, SetChunkCacheCenterS2c,
-    SetChunkCacheRadiusS2c, SetEntityDataS2c, SetEntityMotionS2c, SetHealthS2c, SoundS2c,
-    UpdateAttributesS2c,
+    SetChunkCacheRadiusS2c, SetEntityMotionS2c, SetHealthS2c, SoundS2c, UpdateAttributesS2c,
 };
 use chunkedge_protocol::profile::Property;
 use chunkedge_protocol::sound::{Sound, SoundCategory, SoundDirect, SoundId};
@@ -1312,23 +1311,13 @@ fn init_tracked_data(
     mut clients: Query<(&mut Client, &EntityId, &TrackedData), Added<TrackedData>>,
 ) {
     for (mut client, id, tracked_data) in &mut clients {
-        if let Some(init_data) = tracked_data.init_data() {
-            client.write_packet(&SetEntityDataS2c {
-                entity_id: VarInt(id.get()),
-                tracked_values: init_data.into(),
-            });
-        }
+        tracked_data.write_init(&mut *client, VarInt(id.get()));
     }
 }
 
 fn update_tracked_data(mut clients: Query<(&mut Client, &EntityId, &TrackedData)>) {
     for (mut client, id, tracked_data) in &mut clients {
-        if let Some(update_data) = tracked_data.update_data() {
-            client.write_packet(&SetEntityDataS2c {
-                entity_id: VarInt(id.get()),
-                tracked_values: update_data.into(),
-            });
-        }
+        tracked_data.write_update(&mut *client, VarInt(id.get()));
     }
 }
 

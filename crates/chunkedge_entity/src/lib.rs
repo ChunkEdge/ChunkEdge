@@ -647,6 +647,7 @@ mod variant_tests {
                 .get::<TrackedData>(entity)
                 .unwrap()
                 .init_data()
+                .unwrap()
                 .unwrap()[2]
         };
         assert_eq!(initial_id(frog), 2);
@@ -669,7 +670,7 @@ mod variant_tests {
             .insert(frog::Variant(FrogVariant::Warm));
         app.update();
         let tracked = app.world().get::<TrackedData>(frog).unwrap();
-        assert_eq!(tracked.update_data().unwrap()[2], 0);
-        assert_eq!(tracked.init_data().unwrap()[2], 0);
+        assert_eq!(tracked.update_data().unwrap().unwrap()[2], 0);
+        assert_eq!(tracked.init_data().unwrap().unwrap()[2], 0);
     }
 }

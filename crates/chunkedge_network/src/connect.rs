@@ -701,9 +701,16 @@ mod tests {
             decoder.queue_slice(&packets);
             decoder.queue_slice(tags.configuration_packet()?);
 
+            let mut song_id = None;
             for (id, entries) in codec.registries() {
                 let frame = decoder.try_next_packet()?.unwrap();
                 let packet: RegistryDataS2c = frame.decode()?;
+                if packet.id.as_str() == "minecraft:jukebox_song" {
+                    song_id = packet
+                        .entries
+                        .iter()
+                        .position(|(name, _)| name.as_str() == "test:song");
+                }
                 assert_eq!(packet.id.as_str(), id.as_str());
                 assert_eq!(packet.entries.len(), entries.len());
                 for ((name, data), entry) in packet.entries.iter().zip(entries) {
@@ -711,6 +718,8 @@ mod tests {
                     assert_eq!(data.as_ref(), Some(&entry.element));
                 }
             }
+
+            assert_eq!(song_id, Some(1));
 
             let frame = decoder.try_next_packet()?.unwrap();
             let packet: UpdateTagsS2c = frame.decode()?;

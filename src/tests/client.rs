@@ -388,6 +388,30 @@ fn oversized_packet() -> SetEntityDataS2c<'static> {
 }
 
 #[test]
+fn failed_login_discards_queued_play_packets() {
+    use crate::protocol::{Ident, WritePacket, packets::play::KeepAliveS2c};
+    use chunkedge_server::spawn::DeathLocation;
+
+    let ScenarioSingleClient {
+        mut app,
+        client,
+        mut helper,
+        ..
+    } = ScenarioSingleClient::new();
+    let mut entity = app.world_mut().entity_mut(client);
+    entity
+        .get_mut::<Client>()
+        .unwrap()
+        .write_packet(&KeepAliveS2c { id: 1 });
+    let dimension = Ident::new(format!("test:{}", "a".repeat(32768))).unwrap();
+    entity.insert(DeathLocation(Some((dimension.into(), Default::default()))));
+
+    app.update();
+    assert!(app.world().get::<Client>(client).is_none());
+    assert!(helper.collect_received().0.is_empty());
+}
+
+#[test]
 fn oversized_packet_allows_explicit_recovery() {
     use crate::protocol::WritePacket;
     let ScenarioSingleClient {

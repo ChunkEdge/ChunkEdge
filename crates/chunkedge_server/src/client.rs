@@ -162,6 +162,7 @@ impl ClientBundle {
             marker: ClientMarker,
             client: Client {
                 conn: args.conn,
+                aborted: false,
                 enc: args.enc,
                 entity_id,
                 online_mode: args.online_mode,
@@ -255,6 +256,7 @@ pub struct ClientMarker;
 #[require(crate::client_command::LastPlayerInput)]
 pub struct Client {
     conn: Box<dyn ClientConnection>,
+    aborted: bool,
     viewed_chunks: HashMap<(Entity, ChunkPos), Arc<()>>,
     pub(crate) online_mode: bool,
     pub(crate) enc: PacketEncoder,
@@ -318,6 +320,13 @@ impl Client {
         self.conn.as_mut()
     }
 
+    /// Discards queued packets and permanently disables flushing, including on drop.
+    /// Use this before removing a client whose connection can no longer be used.
+    pub fn abort(&mut self) {
+        self.aborted = true;
+        self.enc.clear();
+    }
+
     /// Queues newly encoded packets and retries pending output on the connection.
     ///
     /// This is called automatically at the end of the tick and when the client
@@ -328,6 +337,7 @@ impl Client {
     /// an error if the connection failed, its pending-output limit was exceeded,
     /// or a packet encoding failure prevented the client from staying in sync.
     pub fn flush_packets(&mut self) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.aborted, "client connection aborted");
         self.conn.try_send(self.enc.take()?)
     }
 
@@ -1302,6 +1312,7 @@ fn flush_packets(mut clients: Query<(Entity, &mut Client)>, mut commands: Comman
     for (entity, mut client) in &mut clients {
         if let Err(e) = client.bypass_change_detection().flush_packets() {
             warn!("Failed to flush packet queue for client {entity:?}: {e:#}.");
+            client.abort();
             commands.entity(entity).remove::<Client>();
         }
     }

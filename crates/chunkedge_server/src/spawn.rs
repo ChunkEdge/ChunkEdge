@@ -155,6 +155,7 @@ pub(super) fn initial_join(
             sea_level: VarInt(0),
         }) {
             tracing::warn!("Failed to encode login: {err:#}");
+            client.abort();
             commands.entity(entity).remove::<Client>();
             continue;
         }

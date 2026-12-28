@@ -15,6 +15,33 @@ fn check<'a, T: Decode<'a> + Encode>(bytes: &'a [u8]) -> T {
 }
 
 #[test]
+fn command_arguments_include_the_context_key_set_id() {
+    use play::commands_s2c::{NodeData, Parser};
+
+    let context = VarInt(3);
+    for (id, parser) in [
+        (32, Parser::LootTable { context }),
+        (31, Parser::LootPredicate { context }),
+        (30, Parser::LootModifier { context }),
+        (8, Parser::ContextIntProvider { context }),
+        (7, Parser::ContextFloatProvider { context }),
+        (50, Parser::SlotSource { context }),
+    ] {
+        // Root with one executable argument, followed by the root index.
+        let bytes = &[2, 0, 1, 1, 6, 0, 1, b'x', id, 3, 0];
+        let config = check::<configuration::CommandsS2c>(bytes);
+        let play = check::<play::CommandsS2c>(bytes);
+        let expected = NodeData::Argument {
+            name: "x".into(),
+            parser,
+            suggestion: None,
+        };
+        assert_eq!(config.commands[1].data, expected);
+        assert_eq!(play.commands[1].data, expected);
+    }
+}
+
+#[test]
 fn commands_use_numeric_suggestions_and_parser_options() {
     use play::commands_s2c::{NodeData, Parser, Suggestion};
 

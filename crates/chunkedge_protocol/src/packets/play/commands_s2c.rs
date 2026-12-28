@@ -145,13 +145,25 @@ pub enum Parser<'a> {
     TemplateMirror,
     TemplateRotation,
     Heightmap,
-    LootTable,
-    LootPredicate,
-    LootModifier,
+    LootTable {
+        context: VarInt,
+    },
+    LootPredicate {
+        context: VarInt,
+    },
+    LootModifier {
+        context: VarInt,
+    },
     Dialog,
-    ContextIntProvider,
-    ContextFloatProvider,
-    SlotSource,
+    ContextIntProvider {
+        context: VarInt,
+    },
+    ContextFloatProvider {
+        context: VarInt,
+    },
+    SlotSource {
+        context: VarInt,
+    },
     Feature,
     SwingAnimation,
     Uuid,

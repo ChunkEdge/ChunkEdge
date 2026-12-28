@@ -129,11 +129,11 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     // run first.
     app.add_systems(
         PostStartup,
-        (cache_configuration_tags, start_accept_loop)
+        (publish_configuration_tags, start_accept_loop)
             .chain()
             .after(RegistrySet),
     );
-    app.add_systems(PostUpdate, cache_configuration_tags.after(RegistrySet));
+    app.add_systems(PostUpdate, publish_configuration_tags.after(RegistrySet));
 
     // Start the loop that will broadcast messages for the LAN discovery list.
     app.add_systems(PostStartup, start_broadcast_to_lan_loop);
@@ -144,9 +144,11 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn cache_configuration_tags(shared: Res<SharedNetworkState>, tags: Res<TagsRegistry>) {
+fn publish_configuration_tags(shared: Res<SharedNetworkState>, tags: Res<TagsRegistry>) {
     if tags.is_changed() {
-        let packet = connect::encode_tags_packet(&tags, shared.0.threshold)
+        let packet = tags
+            .configuration_packet()
+            .map(Bytes::copy_from_slice)
             .inspect_err(|err| error!("Failed to encode tags for joining clients: {err:#}"))
             .ok();
         *shared.0.tags_packet.write().unwrap() = packet;

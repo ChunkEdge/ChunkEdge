@@ -15,7 +15,6 @@ use chunkedge_protocol::packets::configuration::select_known_packs_s2c::KnownPac
 use chunkedge_protocol::packets::configuration::{
     ClientInformationC2s, CustomPayloadS2c, FinishConfigurationC2s, FinishConfigurationS2c,
     RegistryDataS2c, SelectKnownPacksC2s, SelectKnownPacksS2c, UpdateEnabledFeaturesS2c,
-    UpdateTagsS2c,
 };
 use chunkedge_protocol::packets::login::{LoginAcknowledgedC2s, LoginFinishedS2c};
 use chunkedge_protocol::packets::status::{
@@ -30,7 +29,7 @@ use chunkedge_server::protocol::packets::login::{
     LoginDisconnectS2c, OptionsAppliedC2s, SetupCompressionS2c,
 };
 use chunkedge_server::protocol::{PacketDecoder, PacketEncoder, VarInt};
-use chunkedge_server::registry::{RegistryCodec, TagsRegistry};
+use chunkedge_server::registry::RegistryCodec;
 use chunkedge_server::text::{Color, IntoText};
 use chunkedge_server::{
     CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Text, ident,
@@ -78,18 +77,6 @@ pub(super) fn encode_registry_packets(
             })
             .with_context(|| format!("failed to encode registry {id}"))?;
     }
-    Ok(encoder.take()?.freeze())
-}
-
-pub(super) fn encode_tags_packet(
-    tags: &TagsRegistry,
-    threshold: CompressionThreshold,
-) -> anyhow::Result<Bytes> {
-    let mut encoder = PacketEncoder::new();
-    encoder.set_compression(threshold);
-    encoder.append_packet(&UpdateTagsS2c {
-        groups: Cow::Borrowed(&tags.registries),
-    })?;
     Ok(encoder.take()?.freeze())
 }
 
@@ -691,21 +678,28 @@ mod tests {
 
     #[test]
     fn configuration_preserves_custom_registry_entries_and_ids() -> anyhow::Result<()> {
-        let mut codec = chunkedge_server::registry::StartupCodec::default();
-        let songs = codec.registry_mut(ident!("jukebox_song"));
-        songs[0].name = ident!("test:song").into();
-        songs.swap(0, 1);
-        let codec = codec.finalize();
-
-        let mut tags = TagsRegistry::default();
-        tags.registries = TagsRegistry::default_tags().groups.into_owned();
-
+        use chunkedge_protocol::packets::configuration::UpdateTagsS2c;
+        use chunkedge_server::registry::{RegistryPlugin, StartupCodec, TagsRegistry};
+        use chunkedge_server::{ServerPlugin, ServerSettings};
         for threshold in [CompressionThreshold(-1), CompressionThreshold(256)] {
-            let packets = encode_registry_packets(&codec, threshold)?;
+            let mut app = bevy_app::App::new();
+            app.insert_resource(ServerSettings {
+                compression_threshold: threshold,
+                ..Default::default()
+            });
+            app.add_plugins((ServerPlugin, RegistryPlugin));
+            let mut setup = app.world_mut().resource_mut::<StartupCodec>();
+            let songs = setup.registry_mut(ident!("jukebox_song"));
+            songs[0].name = ident!("test:song").into();
+            songs.swap(0, 1);
+            app.update();
+            let codec = app.world().resource::<RegistryCodec>();
+            let tags = app.world().resource::<TagsRegistry>();
+            let packets = encode_registry_packets(codec, threshold)?;
             let mut decoder = PacketDecoder::new();
             decoder.set_compression(threshold);
             decoder.queue_slice(&packets);
-            decoder.queue_slice(&encode_tags_packet(&tags, threshold)?);
+            decoder.queue_slice(tags.configuration_packet()?);
 
             for (id, entries) in codec.registries() {
                 let frame = decoder.try_next_packet()?.unwrap();

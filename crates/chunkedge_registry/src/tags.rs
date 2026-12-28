@@ -7,8 +7,8 @@ use bevy_ecs::prelude::*;
 use chunkedge_ident::Ident;
 use chunkedge_protocol::VarInt;
 use chunkedge_protocol::encode::{PacketBatch, PacketBytes, PacketWriter, WritePacket};
-use chunkedge_protocol::packets::play::UpdateTagsS2c;
 pub use chunkedge_protocol::packets::play::update_tags_s2c::RegistryMap;
+use chunkedge_protocol::packets::{configuration, play::UpdateTagsS2c};
 use chunkedge_server_common::Server;
 use serde::Deserialize;
 
@@ -99,7 +99,8 @@ impl StartupTags {
 pub struct TagsRegistry {
     pub registries: RegistryMap,
     known_groups: BTreeSet<Ident<String>>,
-    cached_packet: PacketBatch,
+    play: PacketBatch,
+    configuration: PacketBatch,
 }
 
 pub(super) fn build(app: &mut App) {
@@ -111,7 +112,12 @@ pub(super) fn build(app: &mut App) {
 impl TagsRegistry {
     /// Returns bytes of the cached [`UpdateTagsS2c`] packet.
     pub fn sync_tags_packet(&self) -> PacketBytes<'_> {
-        self.cached_packet.as_bytes()
+        self.play.as_bytes()
+    }
+
+    /// The same snapshot framed for clients in configuration.
+    pub fn configuration_packet(&self) -> PacketBytes<'_> {
+        self.configuration.as_bytes()
     }
 
     pub fn write_sync_tags<W: WritePacket>(&self, writer: &mut W) {
@@ -151,14 +157,22 @@ fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMu
 
     // Clients keep tags for groups omitted from the packet. Send an empty
     // group to clear its tags, even if a client is still joining.
-    let mut groups = Cow::Borrowed(&tags.registries);
     for id in &tags.known_groups {
         if !tags.registries.contains_key(id) {
-            groups.to_mut().insert(id.clone(), Default::default());
+            tags.registries.insert(id.clone(), Default::default());
         }
     }
 
-    tags.cached_packet.clear();
-    let mut writer = PacketWriter::new(&mut tags.cached_packet, server.compression_threshold());
-    writer.write_packet(&UpdateTagsS2c { groups });
+    let threshold = server.compression_threshold();
+    let groups = &tags.registries;
+    tags.play.clear();
+    tags.configuration.clear();
+    PacketWriter::new(&mut tags.play, threshold).write_packet(&UpdateTagsS2c {
+        groups: Cow::Borrowed(groups),
+    });
+    PacketWriter::new(&mut tags.configuration, threshold).write_packet(
+        &configuration::UpdateTagsS2c {
+            groups: Cow::Borrowed(groups),
+        },
+    );
 }

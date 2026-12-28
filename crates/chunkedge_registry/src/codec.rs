@@ -8,7 +8,9 @@ use tracing::error;
 type EntryIds = BTreeMap<Ident<String>, BTreeMap<Ident<String>, i32>>;
 
 /// Mutable registry definitions available during [`crate::RegistrySetup`].
-/// Configure biomes and dimensions through their typed startup resources.
+/// During setup, biome and dimension entries live exclusively in
+/// [`crate::StartupBiomes`] and [`crate::StartupDimensionTypes`]. Reinserting
+/// either registry through [`Self::registries_mut`] fails startup.
 #[derive(Resource, Debug)]
 pub struct StartupCodec {
     registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
@@ -61,6 +63,20 @@ impl RegistryCodec {
 }
 
 impl StartupCodec {
+    pub(super) fn take_registry(&mut self, key: Ident<&str>) -> Vec<RegistryValue> {
+        self.registries
+            .remove(key.as_str())
+            .unwrap_or_else(|| panic!("missing registry for {key}"))
+    }
+
+    pub(super) fn insert_typed(&mut self, key: Ident<&str>, entries: Vec<RegistryValue>) {
+        assert!(
+            !self.registries.contains_key(key.as_str()),
+            "configure {key} through its typed startup resource"
+        );
+        self.registries.insert(key.into(), entries);
+    }
+
     pub fn registries_mut(&mut self) -> &mut BTreeMap<Ident<String>, Vec<RegistryValue>> {
         &mut self.registries
     }

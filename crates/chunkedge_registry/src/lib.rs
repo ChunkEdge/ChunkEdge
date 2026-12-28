@@ -45,9 +45,9 @@ impl Plugin for RegistryPlugin {
 }
 
 fn load_defaults(world: &mut World) {
-    let codec = world.resource::<StartupCodec>();
-    let biomes = biome::load(codec);
-    let dimensions = dimension_type::load(codec);
+    let mut codec = world.resource_mut::<StartupCodec>();
+    let biomes = biome::load(&mut codec);
+    let dimensions = dimension_type::load(&mut codec);
     world.insert_resource(biomes);
     world.insert_resource(dimensions);
 }
@@ -295,11 +295,34 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(
+        expected = "configure minecraft:dimension_type through its typed startup resource"
+    )]
+    fn setup_rejects_reinserting_a_typed_registry() {
+        let mut app = registry_app();
+        app.add_systems(
+            PreStartup,
+            (|mut codec: ResMut<StartupCodec>| {
+                codec
+                    .registries_mut()
+                    .insert(DimensionTypeRegistry::KEY.into(), vec![]);
+            })
+            .in_set(RegistrySetup),
+        );
+        app.update();
+    }
+
+    #[test]
     fn startup_customizations_are_visible_before_login() {
         let mut app = registry_app();
         app.add_systems(
             PreStartup,
-            (|mut biomes: ResMut<StartupBiomes>, mut dimensions: ResMut<StartupDimensionTypes>| {
+            (|mut biomes: ResMut<StartupBiomes>,
+              mut dimensions: ResMut<StartupDimensionTypes>,
+              mut codec: ResMut<StartupCodec>| {
+                for key in [BiomeRegistry::KEY, DimensionTypeRegistry::KEY] {
+                    assert!(!codec.registries_mut().contains_key(key.as_str()));
+                }
                 assert!(biomes.get(ident!("plains")).is_some());
                 assert!(dimensions.get(ident!("overworld")).is_some());
                 biomes

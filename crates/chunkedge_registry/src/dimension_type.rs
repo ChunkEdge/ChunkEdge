@@ -15,7 +15,6 @@ use chunkedge_ident::{Ident, ident};
 use chunkedge_nbt::serde::ser::CompoundSerializer;
 use chunkedge_nbt::{Compound, Value};
 use serde::{Deserialize, Serialize};
-use tracing::error;
 
 use crate::RegistryIdx;
 use crate::codec::{RegistryValue, StartupCodec};
@@ -23,22 +22,14 @@ use crate::codec::{RegistryValue, StartupCodec};
 /// Edit these entries during [`crate::RegistrySetup`].
 pub type StartupDimensionTypes = crate::Registry<DimensionTypeId, DimensionType>;
 
-pub(super) fn load(codec: &StartupCodec) -> StartupDimensionTypes {
+pub(super) fn load(codec: &mut StartupCodec) -> StartupDimensionTypes {
     let mut reg = StartupDimensionTypes::default();
-    let mut helper = || -> anyhow::Result<()> {
-        for value in codec.registry(DimensionTypeRegistry::KEY) {
-            let mut dimension_type = DimensionType::deserialize(value.element.clone())?;
-
-            dimension_type.make_full_bright();
-
-            reg.insert(value.name.clone(), dimension_type);
-        }
-
-        Ok(())
-    };
-
-    if let Err(e) = helper() {
-        error!("failed to load default dimension types from registry codec: {e:#}");
+    for value in codec.take_registry(DimensionTypeRegistry::KEY) {
+        let mut dim = DimensionType::deserialize(value.element)
+            .unwrap_or_else(|err| panic!("invalid dimension_type {}: {err}", value.name));
+        dim.make_full_bright();
+        reg.insert(value.name, dim)
+            .expect("duplicate or excessive dimension_type entries");
     }
     reg
 }
@@ -52,19 +43,17 @@ pub struct DimensionTypeRegistry {
 impl DimensionTypeRegistry {
     pub const KEY: Ident<&'static str> = ident!("dimension_type");
     pub(super) fn finalize(reg: StartupDimensionTypes, codec: &mut StartupCodec) -> Self {
-        let dimension_types = codec.registry_mut(DimensionTypeRegistry::KEY);
-
-        dimension_types.clear();
-
-        dimension_types.extend(reg.iter().map(|(_, name, dim)| {
-            RegistryValue {
+        let entries = reg
+            .iter()
+            .map(|(_, name, dim)| RegistryValue {
                 name: name.into(),
                 element: dim
                     .serialize(CompoundSerializer)
                     .expect("failed to serialize dimension type")
                     .into(),
-            }
-        }));
+            })
+            .collect();
+        codec.insert_typed(Self::KEY, entries);
         Self { reg }
     }
 }

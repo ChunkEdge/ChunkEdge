@@ -16,7 +16,6 @@ use chunkedge_ident::{Ident, ident};
 use chunkedge_nbt::Compound;
 use chunkedge_nbt::serde::ser::CompoundSerializer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use tracing::error;
 
 use crate::RegistryIdx;
 use crate::codec::{RegistryValue, StartupCodec};
@@ -24,21 +23,15 @@ use crate::codec::{RegistryValue, StartupCodec};
 /// Edit these entries during [`crate::RegistrySetup`].
 pub type StartupBiomes = crate::Registry<BiomeId, Biome>;
 
-pub(super) fn load(codec: &StartupCodec) -> StartupBiomes {
+pub(super) fn load(codec: &mut StartupCodec) -> StartupBiomes {
     let mut reg = StartupBiomes::default();
-    let mut helper = || -> anyhow::Result<()> {
-        for value in codec.registry(BiomeRegistry::KEY) {
-            let biome = Biome::deserialize(value.element.clone())?;
-            reg.insert(value.name.clone(), biome);
-        }
-        reg.swap_to_front(ident!("plains"));
-
-        Ok(())
-    };
-
-    if let Err(e) = helper() {
-        error!("failed to load default biomes from registry codec: {e:#}");
+    for value in codec.take_registry(BiomeRegistry::KEY) {
+        let biome = Biome::deserialize(value.element)
+            .unwrap_or_else(|err| panic!("invalid biome {}: {err}", value.name));
+        reg.insert(value.name, biome)
+            .expect("duplicate or excessive biome entries");
     }
+    reg.swap_to_front(ident!("plains"));
     reg
 }
 
@@ -59,19 +52,17 @@ impl BiomeRegistry {
         );
         reg.swap_to_front(ident!("plains"));
 
-        let biomes = codec.registry_mut(BiomeRegistry::KEY);
-
-        biomes.clear();
-
-        biomes.extend(reg.iter().map(|(_, name, biome)| {
-            RegistryValue {
+        let entries = reg
+            .iter()
+            .map(|(_, name, biome)| RegistryValue {
                 name: name.into(),
                 element: biome
                     .serialize(CompoundSerializer)
                     .expect("failed to serialize biome")
                     .into(),
-            }
-        }));
+            })
+            .collect();
+        codec.insert_typed(Self::KEY, entries);
         Self { reg }
     }
 }

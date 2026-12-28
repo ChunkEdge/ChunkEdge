@@ -30,6 +30,8 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
     let defaults = extracted_defaults(&enum_keys)?;
     let mut output = TokenStream::new();
 
+    let mut fields = Vec::new();
+    let mut initializers = Vec::new();
     for (registry_name, entries) in &misc {
         let Some(rust_name) = metadata_enum_name(registry_name) else {
             continue;
@@ -59,7 +61,7 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
 
             let variant = format_ident!("{rust_variant}");
             let key = format!("minecraft:{local_name}");
-            registry_names.push(quote!(Self::#variant => #key,));
+            registry_names.push(key);
             let is_default = local_name == default_name;
             found_default |= is_default;
             let default = is_default.then(|| quote!(#[default]));
@@ -78,11 +80,19 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         let enum_name = format_ident!("{rust_name}");
         if is_registry_variant(registry_name) {
             let registry = format!("minecraft:{registry_name}");
+            let field = format_ident!("{registry_name}");
+            let count = registry_names.len();
+            anyhow::ensure!(
+                ids.iter().copied().eq(0..count as i32),
+                "non-contiguous IDs for {registry}"
+            );
+            fields.push(quote!(#field: [VarInt; #count],));
+            initializers
+                .push(quote!(#field: resolve_ids(codec, #registry, [#(#registry_names,)*]),));
             output.extend(quote! {
                 impl #enum_name {
-                    fn network_value(self, codec: Option<&RegistryCodec>) -> VarInt {
-                        let name = match self { #(#registry_names)* };
-                        variant_id(codec, #registry, name, self as i32)
+                    fn network_value(self, tables: &VariantTables) -> VarInt {
+                        tables.#field[self as usize]
                     }
                 }
             });
@@ -96,11 +106,44 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         });
     }
 
+    output.extend(quote! {
+        #[derive(Resource)]
+        struct VariantTables {
+            #(#fields)*
+            painting_ids: [VarInt; PaintingVariant::ALL.len()],
+            painting_sizes: Vec<chunkedge_math::UVec3>,
+        }
+
+        impl VariantTables {
+            fn new(codec: Option<&RegistryCodec>) -> Self {
+                Self {
+                    #(#initializers)*
+                    painting_ids: resolve_ids(codec, "minecraft:painting_variant", PaintingVariant::NAMES),
+                    painting_sizes: hitbox::painting_sizes(codec),
+                }
+            }
+        }
+    });
     Ok(output)
 }
 
 pub(super) fn is_registry_variant(handler: &str) -> bool {
-    handler.ends_with("_variant")
+    matches!(
+        handler,
+        "cat_sound_variant"
+            | "cat_variant"
+            | "chicken_sound_variant"
+            | "chicken_variant"
+            | "cow_sound_variant"
+            | "cow_variant"
+            | "frog_variant"
+            | "painting_variant"
+            | "pig_sound_variant"
+            | "pig_variant"
+            | "wolf_sound_variant"
+            | "wolf_variant"
+            | "zombie_nautilus_variant"
+    )
 }
 
 fn metadata_enum_name(registry_name: &str) -> Option<String> {

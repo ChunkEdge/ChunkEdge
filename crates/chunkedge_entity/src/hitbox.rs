@@ -44,6 +44,7 @@ impl Default for EntityHitboxSettings {
 
 impl Plugin for HitboxPlugin {
     fn build(&self, app: &mut App) {
+        install_variant_tables(app);
         app.init_resource::<EntityHitboxSettings>()
             .configure_sets(
                 PreUpdate,
@@ -168,7 +169,7 @@ struct HitboxEntityQuery {
     shulker_face: Option<&'static shulker::AttachFace>,
 }
 
-fn update_hitbox_shape(mut query: Query<HitboxEntityQuery>, codec: Option<Res<RegistryCodec>>) {
+fn update_hitbox_shape(mut query: Query<HitboxEntityQuery>, tables: Res<VariantTables>) {
     for mut entity in &mut query {
         let kind = *entity.kind;
         if kind == EntityKind::MARKER {
@@ -242,7 +243,7 @@ fn update_hitbox_shape(mut query: Query<HitboxEntityQuery>, codec: Option<Res<Re
             bounds = Aabb::new(center - size / 2.0, center + size / 2.0);
         }
         if let (Some(variant), Some(facing)) = (entity.painting, entity.facing) {
-            bounds = painting_hitbox(&variant.0, facing.0, codec.as_deref());
+            bounds = painting_hitbox(&variant.0, facing.0, &tables);
         }
         if let (Some(peek), Some(face)) = (entity.shulker_peek, entity.shulker_face) {
             let mut min = DVec3::new(-0.5, 0.0, -0.5) * scale;
@@ -279,28 +280,41 @@ fn direction_vector(direction: Direction) -> DVec3 {
     }
 }
 
+pub(super) fn painting_sizes(codec: Option<&RegistryCodec>) -> Vec<UVec3> {
+    let Some(codec) = codec else {
+        return PaintingVariant::ALL
+            .into_iter()
+            .map(PaintingVariant::hitbox_bounds)
+            .collect();
+    };
+    codec.registries()["minecraft:painting_variant"]
+        .iter()
+        .map(|entry| {
+            let chunkedge_nbt::Value::Compound(data) = &entry.element else {
+                panic!("invalid painting definition {}", entry.name);
+            };
+            let dimension = |key: &str| {
+                data.get(key)
+                    .and_then(|v| v.as_i32())
+                    .filter(|&n| n > 0)
+                    .unwrap_or_else(|| panic!("invalid {key} for painting {}", entry.name))
+            };
+            painting_size(dimension("width"), dimension("height"))
+        })
+        .collect()
+}
+
 pub(super) fn painting_hitbox(
     variant: &PaintingVariantRef,
     facing: Direction,
-    codec: Option<&RegistryCodec>,
+    tables: &VariantTables,
 ) -> Aabb {
-    let size = match variant.network_value(codec) {
-        IdOr::Id(id) => match codec {
-            Some(codec) => codec.registries()["minecraft:painting_variant"]
-                .get(id.id() as usize)
-                .and_then(|entry| {
-                    let chunkedge_nbt::Value::Compound(data) = &entry.element else {
-                        return None;
-                    };
-                    Some(painting_size(
-                        data.get("width")?.as_i32()?,
-                        data.get("height")?.as_i32()?,
-                    ))
-                })
-                .unwrap_or(UVec3::ONE),
-            None => PaintingVariant::from_registry_id(id)
-                .map_or(UVec3::ONE, PaintingVariant::hitbox_bounds),
-        },
+    let size = match variant.network_value(tables) {
+        IdOr::Id(id) => tables
+            .painting_sizes
+            .get(id.id() as usize)
+            .copied()
+            .unwrap_or(UVec3::ONE),
         IdOr::Inline(inline) => painting_size(inline.width, inline.height),
     };
     let normal = match facing {

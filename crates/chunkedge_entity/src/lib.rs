@@ -536,18 +536,40 @@ impl Decode<'_> for OptionalBlockState {
     }
 }
 
-// Standalone entity apps can run without the registry plugin. When a variant
-// was removed, use the first remaining entry like vanilla's getDefaultOrAny.
-fn variant_id(
+// Either plugin can be used on its own.
+struct VariantPlugin;
+
+impl Plugin for VariantPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreStartup,
+            (|world: &mut World| {
+                let tables = VariantTables::new(world.get_resource::<RegistryCodec>());
+                world.insert_resource(tables);
+            })
+            .after(chunkedge_registry::RegistrySet),
+        );
+    }
+}
+
+fn install_variant_tables(app: &mut App) {
+    if !app.is_plugin_added::<VariantPlugin>() {
+        app.add_plugins(VariantPlugin);
+    }
+}
+
+fn resolve_ids<const N: usize>(
     codec: Option<&RegistryCodec>,
     registry: &str,
-    name: &str,
-    vanilla_id: i32,
-) -> VarInt {
-    let Some(codec) = codec else {
-        return VarInt(vanilla_id);
-    };
-    VarInt(codec.entry_id(registry, name).unwrap_or(0))
+    names: [&str; N],
+) -> [VarInt; N] {
+    // Standalone entity apps use vanilla order. For removed variants use the
+    // first remaining entry, like vanilla's getDefaultOrAny.
+    std::array::from_fn(|i| {
+        VarInt(codec.map_or(i as i32, |codec| {
+            codec.entry_id(registry, names[i]).unwrap_or(0)
+        }))
+    })
 }
 
 /// A vanilla painting follows its name if registries are reordered. An explicit
@@ -560,9 +582,9 @@ pub enum PaintingVariantRef {
 }
 
 impl PaintingVariantRef {
-    fn network_value(&self, codec: Option<&RegistryCodec>) -> IdOr<&PaintingVariantDefinition> {
+    fn network_value(&self, tables: &VariantTables) -> IdOr<&PaintingVariantDefinition> {
         match self {
-            Self::Vanilla(variant) => IdOr::id(variant.network_id(codec).0),
+            Self::Vanilla(variant) => IdOr::id(tables.painting_ids[*variant as usize].0),
             Self::Id(id) => IdOr::Id(*id),
             Self::Inline(definition) => IdOr::Inline(definition),
         }
@@ -639,7 +661,7 @@ mod variant_tests {
         let bounds = hitbox::painting_hitbox(
             &id.0,
             chunkedge_protocol::Direction::South,
-            app.world().get_resource::<RegistryCodec>(),
+            app.world().resource::<VariantTables>(),
         );
         assert_eq!(bounds.max() - bounds.min(), DVec3::new(3.0, 2.0, 0.0625));
         app.world_mut()

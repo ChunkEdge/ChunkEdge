@@ -516,10 +516,7 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
         impl PaintingVariant {
             pub const ALL: [Self; #count] = [#(Self::#names,)*];
 
-            fn network_id(self, codec: Option<&RegistryCodec>) -> VarInt {
-                const NAMES: [&str; #count] = [#(#keys,)*];
-                variant_id(codec, "minecraft:painting_variant", NAMES[self as usize], self as i32)
-            }
+            const NAMES: [&str; #count] = [#(#keys,)*];
 
             /// The ID in the unmodified vanilla registry.
             pub fn registry_id(self) -> chunkedge_protocol::RegistryId {
@@ -802,9 +799,9 @@ fn build_entities() -> anyhow::Result<TokenStream> {
                 .get(&handler)
                 .with_context(|| format!("missing tracked-data handler {handler} in misc.json"))?;
             let is_variant = entity_enums::is_registry_variant(&handler);
-            let codec_param = is_variant.then(|| quote!(codec: Option<Res<RegistryCodec>>,));
+            let tables_param = is_variant.then(|| quote!(tables: Res<VariantTables>,));
             let encodable_expr = if is_variant {
-                quote!(value.0.network_value(codec.as_deref()))
+                quote!(value.0.network_value(&tables))
             } else {
                 field.default_value.encodable_expr(quote!(value.0))
             };
@@ -829,7 +826,7 @@ fn build_entities() -> anyhow::Result<TokenStream> {
                 #[allow(clippy::suspicious_else_formatting)]
                 #[allow(clippy::needless_borrows_for_generic_args)]
                 fn #system_name_ident(
-                    #codec_param
+                    #tables_param
                     mut query: Query<(&#component_path, &mut tracked_data::TrackedData), Changed<#component_path>>
                 ) {
                     for (value, mut tracked_data) in &mut query {
@@ -1025,6 +1022,7 @@ fn build_entities() -> anyhow::Result<TokenStream> {
         }
 
         fn add_tracked_data_systems(app: &mut App) {
+            install_variant_tables(app);
             #systems
 
             #(

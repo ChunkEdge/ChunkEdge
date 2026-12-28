@@ -1,6 +1,5 @@
 use bytes::BytesMut;
 use core::fmt;
-use std::collections::BTreeMap;
 use std::ops::Range;
 
 use chunkedge_protocol::encode::{PacketBytes, PacketEncodeError, PacketWriter};
@@ -9,7 +8,20 @@ use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 
-type Span = Range<u32>;
+#[derive(Clone, Debug)]
+struct Span {
+    range: Range<u32>,
+    failure: Option<PacketEncodeError>,
+}
+
+impl Span {
+    fn merge(&mut self, next: &mut Self) {
+        self.range.end = next.range.end;
+        if self.failure.is_none() {
+            self.failure = next.failure.take();
+        }
+    }
+}
 
 /// A message buffer of global messages (`G`) and local messages (`L`) meant for
 /// consumption by clients. Local messages are those that have some spatial
@@ -19,7 +31,8 @@ type Span = Range<u32>;
 /// component and all globals will be visited when using [`Self::iter_global`].
 ///
 /// Every message is associated with an arbitrary span of bytes. The meaning of
-/// the bytes is whatever the message needs it to be.
+/// the bytes is whatever the message needs it to be. If any packet in a span
+/// fails to encode, the merged message carries the failure to every recipient.
 ///
 /// At the end of the tick and before clients have access to the buffer, all
 /// messages are sorted and then deduplicated by concatenating byte spans
@@ -35,8 +48,6 @@ pub struct Messages<G, L> {
     global: Vec<(G, Span)>,
     local: Vec<(L, Span)>,
     bvh: ChunkBvh<MessagePair<L>>,
-    global_failures: BTreeMap<G, PacketEncodeError>,
-    local_failures: BTreeMap<L, PacketEncodeError>,
     staging: BytesMut,
     ready: Vec<u8>,
     is_ready: bool,
@@ -59,6 +70,7 @@ where
             &mut self.global,
             msg,
             start as u32..self.staging.len() as u32,
+            None,
         );
     }
 
@@ -70,6 +82,7 @@ where
             &mut self.local,
             msg,
             start as u32..self.staging.len() as u32,
+            None,
         );
     }
 
@@ -82,22 +95,13 @@ where
         debug_assert!(!self.is_ready);
         let start = self.staging.len();
         let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
-        if let Some(err) = failure {
-            self.local_failures.insert(msg.clone(), err);
-        }
         push(
             &mut self.local,
             msg,
             start as u32..self.staging.len() as u32,
+            failure,
         );
         result
-    }
-
-    pub(crate) fn local_packet<'a>(&self, audience: L, bytes: &'a [u8]) -> PacketBytes<'a> {
-        self.local_failures
-            .get(&audience)
-            .cloned()
-            .map_or(Ok(bytes), Err)
     }
 
     pub(super) fn send_global_packets<R>(
@@ -109,22 +113,13 @@ where
         debug_assert!(!self.is_ready);
         let start = self.staging.len();
         let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
-        if let Some(err) = failure {
-            self.global_failures.insert(msg.clone(), err);
-        }
         push(
             &mut self.global,
             msg,
             start as u32..self.staging.len() as u32,
+            failure,
         );
         result
-    }
-
-    pub(crate) fn global_packet<'a>(&self, audience: G, bytes: &'a [u8]) -> PacketBytes<'a> {
-        self.global_failures
-            .get(&audience)
-            .cloned()
-            .map_or(Ok(bytes), Err)
     }
 
     /// Readies messages to be read by clients.
@@ -144,7 +139,8 @@ where
             // Sort must be stable.
             msgs.sort_by_key(|(msg, _)| msg.clone());
 
-            for (_, range) in msgs.iter_mut() {
+            for (_, span) in msgs.iter_mut() {
+                let range = &mut span.range;
                 let start = ready.len();
                 ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
                 *range = start as u32..ready.len() as u32;
@@ -154,7 +150,7 @@ where
                 if left != right {
                     return false;
                 }
-                current.end = next.end;
+                current.merge(next);
                 true
             });
         }
@@ -166,7 +162,7 @@ where
             self.local
                 .iter()
                 .cloned()
-                .map(|(msg, range)| MessagePair { msg, range }),
+                .map(|(msg, span)| MessagePair { msg, span }),
         );
     }
 
@@ -174,8 +170,6 @@ where
         assert!(self.is_ready);
         self.is_ready = false;
 
-        self.local_failures.clear();
-        self.global_failures.clear();
         self.local.clear();
         self.global.clear();
         self.staging.clear();
@@ -190,31 +184,40 @@ where
         self.ready.shrink_to_fit();
     }
 
-    fn bytes(&self, span: &Span) -> &[u8] {
-        &self.ready[span.start as usize..span.end as usize]
+    fn bytes(&self, span: &Span) -> PacketBytes<'_> {
+        match &span.failure {
+            Some(err) => Err(err.clone()),
+            None => Ok(&self.ready[span.range.start as usize..span.range.end as usize]),
+        }
     }
 
-    pub fn iter_global(&self) -> impl Iterator<Item = (G, &[u8])> + '_ {
+    pub fn iter_global(&self) -> impl Iterator<Item = (G, PacketBytes<'_>)> + '_ {
         debug_assert!(self.is_ready);
         self.global
             .iter()
             .map(|(msg, span)| (msg.clone(), self.bytes(span)))
     }
 
-    pub fn query_local<'a, F: FnMut(L, &'a [u8])>(&'a self, view: ChunkView, mut f: F) {
+    pub fn query_local<'a, F: FnMut(L, PacketBytes<'a>)>(&'a self, view: ChunkView, mut f: F) {
         debug_assert!(self.is_ready);
         self.bvh
-            .query(view, |pair| f(pair.msg.clone(), self.bytes(&pair.range)));
+            .query(view, |pair| f(pair.msg.clone(), self.bytes(&pair.span)));
     }
 }
 
-fn push<M: Eq>(messages: &mut Vec<(M, Span)>, msg: M, span: Span) {
+fn push<M: Eq>(
+    messages: &mut Vec<(M, Span)>,
+    msg: M,
+    range: Range<u32>,
+    failure: Option<PacketEncodeError>,
+) {
+    let mut span = Span { range, failure };
     // Global and local messages share staging, so only merge adjacent bytes.
     if let Some((prev, a)) = messages.last_mut()
         && *prev == msg
-        && a.end == span.start
+        && a.range.end == span.range.start
     {
-        a.end = span.end;
+        a.merge(&mut span);
     } else {
         messages.push((msg, span));
     }
@@ -226,8 +229,6 @@ impl<G, L> Default for Messages<G, L> {
             global: Default::default(),
             local: Default::default(),
             bvh: Default::default(),
-            global_failures: Default::default(),
-            local_failures: Default::default(),
             staging: Default::default(),
             ready: Default::default(),
             is_ready: Default::default(),
@@ -252,7 +253,7 @@ where
 #[derive(Debug)]
 struct MessagePair<M> {
     msg: M,
-    range: Span,
+    span: Span,
 }
 
 impl<M: GetChunkPos> GetChunkPos for MessagePair<M> {
@@ -285,13 +286,49 @@ mod tests {
         messages.ready();
 
         let mut global = messages.iter_global();
-        assert_eq!(global.next().unwrap().1, &[1, 42, 1, 43]);
+        assert_eq!(global.next().unwrap().1.unwrap(), &[1, 42, 1, 43]);
         assert!(global.next().is_none());
         let mut local = Vec::new();
         messages.query_local(ChunkView::new(pos, 2), |_, range| {
-            local.extend_from_slice(range);
+            local.extend_from_slice(range.unwrap());
         });
         assert_eq!(local, [0, 1]);
+    }
+
+    #[test]
+    fn failed_spans_survive_sorting_and_merging_for_one_tick() {
+        use chunkedge_protocol::WritePacket;
+
+        let mut messages = Messages::<u8, ChunkPos>::new();
+        let pos = ChunkPos::new(0, 0);
+        let fail = |writer: &mut PacketWriter| {
+            writer.write_packet_batch(Err(anyhow::anyhow!("failed packet").into()));
+        };
+        let threshold = CompressionThreshold::default();
+        messages.send_global(0, |b| b.extend_from_slice(&[1]));
+        messages.send_global(1, |b| b.extend_from_slice(&[2]));
+        messages.send_global_packets(0, threshold, fail);
+        messages.send_local_packets(pos, threshold, fail);
+        messages.send_local(pos, |b| b.extend_from_slice(&[3]));
+        messages.ready();
+
+        {
+            let mut packets = messages.iter_global();
+            assert!(packets.next().unwrap().1.is_err());
+            assert_eq!(packets.next().unwrap().1.unwrap(), &[2]);
+            assert!(packets.next().is_none())
+        };
+        let mut failures = 0;
+        messages.query_local(ChunkView::new(pos, 2), |_, payload| {
+            assert!(payload.is_err());
+            failures += 1;
+        });
+        assert_eq!(failures, 1);
+
+        messages.unready();
+        messages.send_global(0, |b| b.extend_from_slice(&[4]));
+        messages.ready();
+        assert_eq!(messages.iter_global().next().unwrap().1.unwrap(), &[4]);
     }
 
     #[test]
@@ -312,8 +349,8 @@ mod tests {
 
         for (msg, range) in messages.iter_global() {
             match msg {
-                TestMsg::Foo => assert_eq!(range, &[1, 2, 3, 7, 8, 9]),
-                TestMsg::Bar => assert_eq!(range, &[4, 5, 6]),
+                TestMsg::Foo => assert_eq!(range.unwrap(), &[1, 2, 3, 7, 8, 9]),
+                TestMsg::Bar => assert_eq!(range.unwrap(), &[4, 5, 6]),
             }
         }
 

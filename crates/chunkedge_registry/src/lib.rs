@@ -434,6 +434,26 @@ mod tests {
     }
 
     #[test]
+    fn default_badlands_tag_uses_server_biome_ids() {
+        use chunkedge_protocol::{PacketDecoder, packets::configuration::UpdateTagsS2c};
+
+        let mut app = registry_app();
+        app.update();
+        let tags = app.world().resource::<TagsRegistry>();
+        let mut decoder = PacketDecoder::new();
+        decoder.queue_slice(tags.configuration_packet().unwrap());
+        let frame = decoder.try_next_packet().unwrap().unwrap();
+        let packet = frame.decode::<UpdateTagsS2c>().unwrap();
+        let first = packet.groups["minecraft:worldgen/biome"]["minecraft:is_badlands"][0];
+        let biomes = app.world().resource::<BiomeRegistry>();
+        assert_eq!(
+            first.0 as usize,
+            biomes.index_of(ident!("badlands")).unwrap().to_index()
+        );
+        assert_ne!(first.0, 0);
+    }
+
+    #[test]
     fn default_tags_follow_final_registry_ids() {
         let mut app = registry_app();
         app.add_systems(

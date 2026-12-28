@@ -110,18 +110,6 @@ impl TagsRegistry {
     pub fn write_sync_tags<W: WritePacket>(&self, writer: &mut W) {
         writer.write_packet_batch(self.sync_tags_packet());
     }
-
-    /// Returns tags for the unmodified default codec. Use the app's [`TagsRegistry`]
-    /// for the IDs assigned to clients after startup.
-    pub fn default_tags() -> chunkedge_protocol::packets::configuration::UpdateTagsS2c<'static> {
-        chunkedge_protocol::packets::configuration::UpdateTagsS2c {
-            groups: Cow::Owned(
-                StartupTags::default()
-                    .resolve(&crate::StartupCodec::default().finalize())
-                    .registries,
-            ),
-        }
-    }
 }
 
 fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMut<TagsRegistry>) {

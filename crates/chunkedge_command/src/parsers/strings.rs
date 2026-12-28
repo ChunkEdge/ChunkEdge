@@ -56,18 +56,23 @@ impl CommandArg for QuotableString {
     fn parse_arg(input: &mut ParseInput) -> Result<Self, CommandArgParseError> {
         input.skip_whitespace();
         match input.peek() {
-            Some('"') => {
+            Some(delimiter @ ('"' | '\'')) => {
                 input.pop();
                 let mut s = String::new();
-                let mut escaped = false;
                 while let Some(c) = input.pop() {
-                    if escaped {
-                        s.push(c);
-                        escaped = false;
-                    } else if c == '\\' {
-                        escaped = true;
-                    } else if c == '"' {
+                    if c == delimiter {
                         return Ok(QuotableString(s));
+                    }
+                    if c == '\\' {
+                        let escaped = input.peek().ok_or(CommandArgParseError::InvalidArgLength)?;
+                        if escaped != delimiter && escaped != '\\' {
+                            return Err(CommandArgParseError::InvalidArgument {
+                                expected: format!("escaped {delimiter} or backslash"),
+                                got: escaped.to_string(),
+                            });
+                        }
+                        input.pop();
+                        s.push(escaped);
                     } else {
                         s.push(c);
                     }
@@ -103,6 +108,21 @@ mod tests {
             GreedyString::arg_from_str("a:b café").unwrap().0,
             "a:b café"
         );
+    }
+
+    #[test]
+    fn quoted_strings_only_escape_the_active_quote_and_backslash() {
+        for (input, expected) in [
+            ("'abc'", "abc"),
+            ("''", ""),
+            (r#"'a\'b"c\\d'"#, r#"a'b"c\d"#),
+            (r#""a\"b'c\\d""#, r#"a"b'c\d"#),
+        ] {
+            assert_eq!(QuotableString::arg_from_str(input).unwrap().0, expected);
+        }
+        for input in [r#""a\q""#, r#"'a\"'"#, r#""a\'""#, "'a\\", "'abc"] {
+            assert!(QuotableString::arg_from_str(input).is_err(), "{input:?}");
+        }
     }
 
     #[test]

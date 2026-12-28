@@ -21,16 +21,9 @@ static STATIC_REGISTRIES: LazyLock<BTreeSet<&str>> = LazyLock::new(|| {
 
 type TagGroup<T> = BTreeMap<Ident<String>, Vec<T>>;
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ExtractedGroup {
-    Static(TagGroup<VarInt>),
-    Dynamic(TagGroup<Ident<String>>),
-}
-
 /// Tags available in [`crate::RegistrySetup`]. Dynamic registry IDs can change until
 /// registration finishes, so their members are identified by name.
-#[derive(Resource, Debug)]
+#[derive(Resource, Debug, Deserialize)]
 pub struct StartupTags {
     pub dynamic: BTreeMap<Ident<String>, TagGroup<Ident<String>>>,
     pub static_groups: RegistryMap,
@@ -38,25 +31,8 @@ pub struct StartupTags {
 
 impl Default for StartupTags {
     fn default() -> Self {
-        let extracted: BTreeMap<Ident<String>, ExtractedGroup> =
-            serde_json::from_str(include_str!("../extracted/tags.json"))
-                .expect("tags.json must have expected structure");
-        let mut dynamic = BTreeMap::new();
-        let mut static_groups = RegistryMap::new();
-        for (registry, group) in extracted {
-            match group {
-                ExtractedGroup::Static(entries) => {
-                    static_groups.insert(registry, entries);
-                }
-                ExtractedGroup::Dynamic(names) => {
-                    dynamic.insert(registry, names);
-                }
-            }
-        }
-        Self {
-            dynamic,
-            static_groups,
-        }
+        serde_json::from_str(include_str!("../extracted/tags.json"))
+            .expect("tags.json must have expected structure")
     }
 }
 

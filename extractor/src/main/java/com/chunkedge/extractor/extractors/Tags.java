@@ -24,6 +24,10 @@ public class Tags implements Main.Extractor {
     @Override
     public JsonElement extract() {
         var tagsJson = new JsonObject();
+        var dynamicGroups = new JsonObject();
+        var staticGroups = new JsonObject();
+        tagsJson.add("dynamic", dynamicGroups);
+        tagsJson.add("static_groups", staticGroups);
 
         // Like vanilla, omit registries without tags but keep named tags with no members.
         RegistrySynchronization.networkSafeRegistries(server.registries())
@@ -32,7 +36,8 @@ public class Tags implements Main.Extractor {
                             boolean dynamic = RegistrySynchronization.isNetworkable(entry.key());
                             var tags = serializeTags(entry.value(), dynamic);
                             if (!tags.isEmpty()) {
-                                tagsJson.add(entry.key().identifier().toString(), tags);
+                                var groups = dynamic ? dynamicGroups : staticGroups;
+                                groups.add(entry.key().identifier().toString(), tags);
                             }
                         });
 

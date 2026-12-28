@@ -296,6 +296,28 @@ mod tests {
     }
 
     #[test]
+    fn empty_dialog_tags_remain_dynamic_when_extended() {
+        let mut app = registry_app();
+        let mut tags = app.world_mut().resource_mut::<StartupTags>();
+        assert!(!tags.static_groups.contains_key("minecraft:dialog"));
+        let dialogs = tags.dynamic.get_mut("minecraft:dialog").unwrap();
+        assert!(dialogs["minecraft:pause_screen_additions"].is_empty());
+        let actions = dialogs.get_mut("minecraft:quick_actions").unwrap();
+        assert!(actions.is_empty());
+        actions.push(ident!("server_links").into());
+        app.update();
+        let dialogs = &app.world().resource::<TagsRegistry>().registries["minecraft:dialog"];
+        assert!(dialogs["minecraft:pause_screen_additions"].is_empty());
+        let id = dialogs["minecraft:quick_actions"][0].0;
+        assert_eq!(
+            app.world()
+                .resource::<RegistryCodec>()
+                .entry_id("minecraft:dialog", "minecraft:server_links"),
+            Some(id)
+        );
+    }
+
+    #[test]
     fn startup_can_extend_default_biome_tags() {
         let mut app = registry_app();
         app.add_systems(

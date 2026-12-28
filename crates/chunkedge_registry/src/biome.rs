@@ -50,7 +50,15 @@ pub struct BiomeRegistry {
 
 impl BiomeRegistry {
     pub const KEY: Ident<&'static str> = ident!("worldgen/biome");
-    pub(super) fn finalize(reg: StartupBiomes, codec: &mut StartupCodec) -> Self {
+    pub(super) fn finalize(mut reg: StartupBiomes, codec: &mut StartupCodec) -> Self {
+        // Vanilla requires plains when creating biome palettes. Empty sections
+        // also rely on BiomeId::DEFAULT resolving to plains after customization.
+        assert!(
+            reg.get(ident!("plains")).is_some(),
+            "biome registry must contain minecraft:plains"
+        );
+        reg.swap_to_front(ident!("plains"));
+
         let biomes = codec.registry_mut(BiomeRegistry::KEY);
 
         biomes.clear();

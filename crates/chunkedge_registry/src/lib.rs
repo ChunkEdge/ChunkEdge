@@ -255,6 +255,46 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "biome registry must contain minecraft:plains")]
+    fn missing_plains_is_rejected_before_startup() {
+        let mut app = registry_app();
+        app.add_systems(
+            PreStartup,
+            (|mut biomes: ResMut<StartupBiomes>| {
+                biomes.remove(ident!("plains")).unwrap();
+            })
+            .in_set(RegistrySetup),
+        );
+        app.update();
+    }
+
+    #[test]
+    fn plains_remains_the_default_after_reordering() {
+        let mut app = registry_app();
+        app.add_systems(
+            PreStartup,
+            (|mut biomes: ResMut<StartupBiomes>| {
+                biomes.swap_to_front(ident!("desert"));
+            })
+            .in_set(RegistrySetup),
+        );
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world.resource::<BiomeRegistry>().index_of(ident!("plains")),
+            Some(biome::BiomeId::DEFAULT)
+        );
+        assert_eq!(
+            world
+                .resource::<RegistryCodec>()
+                .registry(BiomeRegistry::KEY)[0]
+                .name
+                .as_str(),
+            "minecraft:plains"
+        );
+    }
+
+    #[test]
     fn startup_customizations_are_visible_before_login() {
         let mut app = registry_app();
         app.add_systems(

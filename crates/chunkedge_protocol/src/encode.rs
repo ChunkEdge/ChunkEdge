@@ -3,13 +3,14 @@ use aes::cipher::KeyIvInit;
 use anyhow::ensure;
 use bytes::{BufMut, BytesMut};
 use chunkedge_binary::{Encode, VarInt};
+use std::sync::Arc;
 use tracing::warn;
 
 #[cfg(feature = "compression")]
 use crate::MAX_UNCOMPRESSED_SIZE;
 use crate::{CompressionThreshold, MAX_PACKET_SIZE, Packet};
 
-/// A packet or one of its fields exceeded a protocol size limit.
+/// A packet exceeded a protocol size limit.
 #[derive(Copy, Clone, Debug, thiserror::Error)]
 #[error("{packet} exceeds the limit of {limit} {unit} (got {size})")]
 pub struct PacketTooLarge {
@@ -37,20 +38,31 @@ fn check_size<P: Packet>(size: usize, limit: usize) -> anyhow::Result<()> {
 #[cfg(feature = "encryption")]
 type Cipher = cfb8::Encryptor<aes::Aes128>;
 
-/// A sequence of framed packets. An unhandled size error invalidates the
+/// An encoding failure shared by all recipients of a packet batch.
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("{0:#}")]
+pub struct PacketEncodeError(pub Arc<anyhow::Error>);
+
+impl From<anyhow::Error> for PacketEncodeError {
+    fn from(error: anyhow::Error) -> Self {
+        Self(Arc::new(error))
+    }
+}
+
+/// A sequence of framed packets. An unhandled encoding error invalidates the
 /// whole sequence, including any cached or broadcast copies.
 #[derive(Debug, Default, Clone)]
 pub struct PacketBatch {
     buf: BytesMut,
-    error: Option<Box<PacketTooLarge>>,
+    error: Option<PacketEncodeError>,
 }
 
-pub type PacketBytes<'a> = Result<&'a [u8], PacketTooLarge>;
+pub type PacketBytes<'a> = Result<&'a [u8], PacketEncodeError>;
 
 impl PacketBatch {
     pub fn as_bytes(&self) -> PacketBytes<'_> {
         match &self.error {
-            Some(err) => Err(**err),
+            Some(err) => Err(err.clone()),
             None => Ok(&self.buf),
         }
     }
@@ -104,7 +116,7 @@ impl PacketEncoder {
 
     /// Takes and optionally encrypts the buffered frames. Failed batches
     /// stay invalid until explicitly cleared.
-    pub fn take(&mut self) -> Result<BytesMut, PacketTooLarge> {
+    pub fn take(&mut self) -> Result<BytesMut, PacketEncodeError> {
         self.batch.as_bytes()?;
         #[cfg(feature = "encryption")]
         if let Some(cipher) = &mut self.cipher {
@@ -142,14 +154,15 @@ impl PacketEncoder {
 pub trait WritePacket {
     fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R;
 
-    /// An oversized packet invalidates the batch for every recipient.
+    /// Any encoding failure invalidates the batch for every recipient.
     fn write_packet<P: Packet + Encode>(&mut self, packet: &P) {
         self.with_writer(|writer| {
             if let Err(err) = writer.append(packet) {
                 warn!("Failed to write packet '{}': {err:#}", P::NAME);
-                if let Some(size) = err.downcast_ref::<PacketTooLarge>() {
-                    writer.batch.error = Some(Box::new(*size));
-                }
+                writer
+                    .batch
+                    .error
+                    .get_or_insert_with(|| err.context(P::NAME).into());
             }
         });
     }
@@ -163,7 +176,9 @@ pub trait WritePacket {
     fn write_packet_batch(&mut self, packets: PacketBytes<'_>) {
         self.with_writer(|writer| match packets {
             Ok(bytes) => writer.batch.buf.extend_from_slice(bytes),
-            Err(err) => writer.batch.error = Some(Box::new(err)),
+            Err(err) => {
+                writer.batch.error.get_or_insert(err);
+            }
         });
     }
 
@@ -227,7 +242,7 @@ impl<'a> PacketWriter<'a> {
         buf: &mut BytesMut,
         threshold: CompressionThreshold,
         f: F,
-    ) -> (R, Option<PacketTooLarge>) {
+    ) -> (R, Option<PacketEncodeError>) {
         let start = buf.len();
         let mut batch = PacketBatch {
             buf: std::mem::take(buf),
@@ -238,7 +253,7 @@ impl<'a> PacketWriter<'a> {
         if batch.error.is_some() {
             buf.truncate(start);
         }
-        (result, batch.error.map(|err| *err))
+        (result, batch.error)
     }
 
     fn append<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
@@ -391,6 +406,28 @@ mod tests {
     }
 
     #[test]
+    fn unhandled_nbt_error_invalidates_the_batch() {
+        use crate::packets::play::SystemChatS2c;
+        use chunkedge_binary::IntoTextComponent;
+
+        let packet = SystemChatS2c {
+            chat: "a".repeat(65536).into_cow_text_component(),
+            overlay: false,
+        };
+        let mut encoder = PacketEncoder::new();
+        encoder.write_packet(&KeepAliveS2c { id: 1 });
+        assert!(encoder.write_packet_fallible(&packet).is_err());
+        assert!(!encoder.take().unwrap().is_empty());
+
+        encoder.write_packet(&packet);
+        encoder.write_packet(&KeepAliveS2c { id: 2 });
+        assert!(encoder.take().is_err());
+        assert!(encoder.take().is_err());
+        encoder.clear();
+        assert!(encoder.take().unwrap().is_empty());
+    }
+
+    #[test]
     fn oversized_field_rolls_back_packet_id() {
         let mut encoder = PacketEncoder::new();
         let err = encoder
@@ -399,11 +436,10 @@ mod tests {
                 profile_id: uuid::Uuid::nil(),
             })
             .unwrap_err();
-        let size = err.downcast_ref::<PacketTooLarge>().unwrap();
-        assert_eq!(
-            (size.packet, size.size, size.limit),
-            (HelloC2s::NAME, 17, 16)
-        );
+        let size = err
+            .downcast_ref::<chunkedge_binary::BoundExceeded>()
+            .unwrap();
+        assert_eq!((size.size, size.limit), (17, 16));
         assert!(encoder.take().unwrap().is_empty());
     }
 }

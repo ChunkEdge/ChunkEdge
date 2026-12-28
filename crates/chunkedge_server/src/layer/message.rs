@@ -3,7 +3,7 @@ use core::fmt;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use chunkedge_protocol::encode::{PacketBytes, PacketTooLarge, PacketWriter};
+use chunkedge_protocol::encode::{PacketBytes, PacketEncodeError, PacketWriter};
 use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 
 use crate::ChunkView;
@@ -35,8 +35,8 @@ pub struct Messages<G, L> {
     global: Vec<(G, Span)>,
     local: Vec<(L, Span)>,
     bvh: ChunkBvh<MessagePair<L>>,
-    global_failures: BTreeMap<G, PacketTooLarge>,
-    local_failures: BTreeMap<L, PacketTooLarge>,
+    global_failures: BTreeMap<G, PacketEncodeError>,
+    local_failures: BTreeMap<L, PacketEncodeError>,
     staging: BytesMut,
     ready: Vec<u8>,
     is_ready: bool,
@@ -96,7 +96,7 @@ where
     pub(crate) fn local_packet<'a>(&self, audience: L, bytes: &'a [u8]) -> PacketBytes<'a> {
         self.local_failures
             .get(&audience)
-            .copied()
+            .cloned()
             .map_or(Ok(bytes), Err)
     }
 
@@ -123,7 +123,7 @@ where
     pub(crate) fn global_packet<'a>(&self, audience: G, bytes: &'a [u8]) -> PacketBytes<'a> {
         self.global_failures
             .get(&audience)
-            .copied()
+            .cloned()
             .map_or(Ok(bytes), Err)
     }
 

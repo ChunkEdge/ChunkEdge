@@ -326,7 +326,7 @@ impl Client {
     ///
     /// Temporary backpressure may leave bytes pending for a later tick. Returns
     /// an error if the connection failed, its pending-output limit was exceeded,
-    /// or an oversized packet prevented the client from staying in sync.
+    /// or a packet encoding failure prevented the client from staying in sync.
     pub fn flush_packets(&mut self) -> anyhow::Result<()> {
         self.conn.try_send(self.enc.take()?)
     }

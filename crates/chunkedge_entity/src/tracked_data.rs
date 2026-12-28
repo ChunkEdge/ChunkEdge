@@ -1,11 +1,10 @@
 use bevy_ecs::prelude::*;
-use chunkedge_binary::{BoundExceeded, Encode, VarInt};
+use chunkedge_binary::{Encode, VarInt};
 use chunkedge_protocol::{
     Packet,
-    encode::{PacketTooLarge, WritePacket},
+    encode::{PacketEncodeError, WritePacket},
     packets::play::SetEntityDataS2c,
 };
-use tracing::warn;
 
 /// Cache for all the tracked data of an entity. Used for the
 /// [`SetEntityDataS2c`] packet.
@@ -15,16 +14,16 @@ pub struct TrackedData {
     /// A map of tracked data indices to the byte length of the entry in
     /// `init_data`.
     init_entries: Vec<(u8, u32)>,
-    init_errors: Vec<(u8, anyhow::Error)>,
+    init_errors: Vec<(u8, PacketEncodeError)>,
     update_data: Vec<u8>,
-    update_error: Option<anyhow::Error>,
+    update_error: Option<PacketEncodeError>,
 }
 
 impl TrackedData {
     /// Returns initial tracked data for the entity, ready to be sent in the
     /// [`SetEntityDataS2c`] packet. This is used when the entity
     /// enters the view of a client.
-    pub fn init_data(&self) -> Result<Option<&[u8]>, &anyhow::Error> {
+    pub fn init_data(&self) -> Result<Option<&[u8]>, &PacketEncodeError> {
         if let Some((_, err)) = self.init_errors.first() {
             return Err(err);
         }
@@ -38,7 +37,7 @@ impl TrackedData {
     /// Contains updated tracked data for the entity, ready to be sent in the
     /// [`SetEntityDataS2c`] packet. This is used when tracked
     /// data is changed and the client is already in view of the entity.
-    pub fn update_data(&self) -> Result<Option<&[u8]>, &anyhow::Error> {
+    pub fn update_data(&self) -> Result<Option<&[u8]>, &PacketEncodeError> {
         if let Some(err) = self.update_error.as_ref() {
             return Err(err);
         }
@@ -96,7 +95,12 @@ impl TrackedData {
 }
 
 /// Restore the previous terminator even if a nested field failed partway through.
-fn append<V: Encode>(buf: &mut Vec<u8>, index: u8, type_id: u8, value: V) -> anyhow::Result<u32> {
+fn append<V: Encode>(
+    buf: &mut Vec<u8>,
+    index: u8,
+    type_id: u8,
+    value: V,
+) -> Result<u32, PacketEncodeError> {
     debug_assert_ne!(index, 0xff, "index of 0xff is reserved for the terminator");
     let terminated = buf.pop().is_some();
     let start = buf.len();
@@ -106,7 +110,7 @@ fn append<V: Encode>(buf: &mut Vec<u8>, index: u8, type_id: u8, value: V) -> any
         if terminated {
             buf.push(0xff);
         }
-        return Err(err);
+        return Err(err.context(SetEntityDataS2c::NAME).into());
     }
     let len = buf.len() - start;
     buf.push(0xff);
@@ -116,7 +120,7 @@ fn append<V: Encode>(buf: &mut Vec<u8>, index: u8, type_id: u8, value: V) -> any
 fn write_data<W: WritePacket>(
     writer: &mut W,
     entity_id: VarInt,
-    data: Result<Option<&[u8]>, &anyhow::Error>,
+    data: Result<Option<&[u8]>, &PacketEncodeError>,
 ) {
     match data {
         Ok(Some(bytes)) => writer.write_packet(&SetEntityDataS2c {
@@ -124,24 +128,34 @@ fn write_data<W: WritePacket>(
             tracked_values: bytes.into(),
         }),
         Ok(None) => {}
-        Err(err) => {
-            if let Some(bound) = err.downcast_ref::<BoundExceeded>() {
-                writer.write_packet_batch(Err(PacketTooLarge {
-                    packet: SetEntityDataS2c::NAME,
-                    size: bound.size,
-                    limit: bound.limit,
-                    unit: bound.unit,
-                }));
-            } else {
-                warn!("Failed to encode tracked data: {err:#}");
-            }
-        }
+        Err(err) => writer.write_packet_batch(Err(err.clone())),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_nbt_text_invalidates_init_and_unrelated_updates() {
+        use chunkedge_binary::IntoTextComponent;
+        use chunkedge_protocol::PacketEncoder;
+
+        let mut td = TrackedData::default();
+        let text = "a".repeat(65536).into_text_component();
+        td.insert_init_value(0, 0, 1_u8);
+        td.insert_init_value(2, 5, &text);
+        td.append_update_value(0, 0, 1_u8);
+        td.append_update_value(2, 5, &text);
+        td.append_update_value(3, 0, 2_u8);
+
+        let mut encoder = PacketEncoder::new();
+        td.write_init(&mut encoder, VarInt(1));
+        assert!(encoder.take().is_err());
+        encoder.clear();
+        td.write_update(&mut encoder, VarInt(1));
+        assert!(encoder.take().is_err());
+    }
 
     #[test]
     fn oversized_command_name_reaches_the_packet_writer() {
@@ -160,11 +174,18 @@ mod tests {
         app.update();
         let td = app.world().get::<TrackedData>(entity).unwrap();
         let mut encoder = PacketEncoder::new();
+        let check_bound = |err: PacketEncodeError| {
+            let bound = err
+                .0
+                .downcast_ref::<chunkedge_binary::BoundExceeded>()
+                .unwrap();
+            assert_eq!((bound.size, bound.limit), (32768, 32767));
+        };
         td.write_init(&mut encoder, VarInt(1));
-        assert_eq!(encoder.take().unwrap_err().size, 32768);
+        check_bound(encoder.take().unwrap_err());
         encoder.clear();
         td.write_update(&mut encoder, VarInt(1));
-        assert_eq!(encoder.take().unwrap_err().limit, 32767);
+        check_bound(encoder.take().unwrap_err());
     }
 
     #[test]

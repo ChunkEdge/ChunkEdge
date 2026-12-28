@@ -38,7 +38,7 @@ pub fn main() {
         .run();
 }
 
-fn configure_registries(mut biomes: ResMut<BiomeRegistry>) {
+fn configure_registries(mut biomes: ResMut<StartupBiomes>) {
     for (_, _, biome) in biomes.iter_mut() {
         biome.effects.grass_color = Some(0x00ff00);
     }

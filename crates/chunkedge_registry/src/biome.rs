@@ -1,17 +1,16 @@
 //! Minecraft's biomes and the biome registry.
 //!
-//! Defaults load in [`PreStartup`]. Customize them in [`RegistrySetup`] before
+//! Defaults load in [`bevy_app::PreStartup`]. Customize them in [`crate::RegistrySetup`] before
 //! creating chunk layers. Chunks and clients must agree on biome IDs.
 //!
-//! After [`RegistrySetup`], this registry freezes and writes its entries to the
-//! [`RegistryCodec`]. The entire codec then freezes before clients can join.
+//! After [`crate::RegistrySetup`], this registry freezes and writes its entries to the
+//! [`crate::RegistryCodec`]. The entire codec then freezes before clients can join.
 //!
 //! Vanilla clients require a biome named `minecraft:plains`.
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::sync::LazyLock;
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_ident::{Ident, ident};
 use chunkedge_nbt::Compound;
@@ -19,26 +18,15 @@ use chunkedge_nbt::serde::ser::CompoundSerializer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tracing::error;
 
-use crate::codec::{RegistryCodec, RegistryValue};
-use crate::{Registry, RegistryIdx, RegistrySet, RegistrySetup};
+use crate::RegistryIdx;
+use crate::codec::{RegistryValue, StartupCodec};
 
-pub struct BiomePlugin;
+/// Edit these entries during [`crate::RegistrySetup`].
+pub type StartupBiomes = crate::Registry<BiomeId, Biome>;
 
-impl Plugin for BiomePlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<BiomeRegistry>()
-            .add_systems(PreStartup, load_default_biomes.before(RegistrySetup))
-            .add_systems(
-                PreStartup,
-                freeze_biome_registry
-                    .after(RegistrySetup)
-                    .before(RegistrySet),
-            );
-    }
-}
-
-fn load_default_biomes(mut reg: ResMut<BiomeRegistry>, codec: Res<RegistryCodec>) {
-    let mut helper = move || -> anyhow::Result<()> {
+pub(super) fn load(codec: &StartupCodec) -> StartupBiomes {
+    let mut reg = StartupBiomes::default();
+    let mut helper = || -> anyhow::Result<()> {
         for value in codec.registry(BiomeRegistry::KEY) {
             let biome = Biome::deserialize(value.element.clone())?;
             reg.insert(value.name.clone(), biome);
@@ -51,57 +39,39 @@ fn load_default_biomes(mut reg: ResMut<BiomeRegistry>, codec: Res<RegistryCodec>
     if let Err(e) = helper() {
         error!("failed to load default biomes from registry codec: {e:#}");
     }
+    reg
 }
 
-fn freeze_biome_registry(mut reg: ResMut<BiomeRegistry>, mut codec: ResMut<RegistryCodec>) {
-    reg.frozen = true;
-    let biomes = codec.registry_mut(BiomeRegistry::KEY);
-
-    biomes.clear();
-
-    biomes.extend(reg.iter().map(|(_, name, biome)| {
-        RegistryValue {
-            name: name.into(),
-            element: biome
-                .serialize(CompoundSerializer)
-                .expect("failed to serialize biome")
-                .into(),
-        }
-    }));
-}
-
-/// Configure this resource in [`RegistrySetup`]. Mutable access to its entries
-/// panics once the registry is frozen.
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Debug)]
 pub struct BiomeRegistry {
-    frozen: bool,
-    reg: Registry<BiomeId, Biome>,
+    reg: StartupBiomes,
 }
 
 impl BiomeRegistry {
-    pub fn is_frozen(&self) -> bool {
-        self.frozen
-    }
-
     pub const KEY: Ident<&'static str> = ident!("worldgen/biome");
+    pub(super) fn finalize(reg: StartupBiomes, codec: &mut StartupCodec) -> Self {
+        let biomes = codec.registry_mut(BiomeRegistry::KEY);
+
+        biomes.clear();
+
+        biomes.extend(reg.iter().map(|(_, name, biome)| {
+            RegistryValue {
+                name: name.into(),
+                element: biome
+                    .serialize(CompoundSerializer)
+                    .expect("failed to serialize biome")
+                    .into(),
+            }
+        }));
+        Self { reg }
+    }
 }
 
 impl Deref for BiomeRegistry {
-    type Target = Registry<BiomeId, Biome>;
+    type Target = crate::Registry<BiomeId, Biome>;
 
     fn deref(&self) -> &Self::Target {
         &self.reg
-    }
-}
-
-impl DerefMut for BiomeRegistry {
-    #[track_caller]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        assert!(
-            !self.frozen,
-            "BiomeRegistry is frozen. Configure biomes in RegistrySetup during PreStartup."
-        );
-        &mut self.reg
     }
 }
 
@@ -165,7 +135,7 @@ impl Default for Biome {
     /// Default will be the same as the `minecraft:plains` biome.
     fn default() -> Self {
         static DEFAULT: LazyLock<Biome> = LazyLock::new(|| {
-            let codec = RegistryCodec::default();
+            let codec = StartupCodec::default();
             let plains = codec
                 .registry(BiomeRegistry::KEY)
                 .iter()
@@ -325,7 +295,7 @@ mod tests {
     /// JSON codec loads them as doubles.
     #[test]
     fn extracted_biomes_round_trip() {
-        let codec = RegistryCodec::default();
+        let codec = StartupCodec::default();
 
         for value in codec.registry(BiomeRegistry::KEY) {
             let biome = Biome::deserialize(value.element.clone()).expect("biome deserializes");

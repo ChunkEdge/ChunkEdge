@@ -61,7 +61,7 @@ impl Default for StartupTags {
 }
 
 impl StartupTags {
-    fn resolve(self, codec: &RegistryCodec) -> RegistryMap {
+    pub(super) fn resolve(self, codec: &RegistryCodec) -> TagsRegistry {
         let mut groups = self.static_groups;
         for (registry, tags) in self.dynamic {
             if !codec.registries().contains_key(&registry) {
@@ -82,7 +82,10 @@ impl StartupTags {
                 .collect();
             groups.insert(registry, entries);
         }
-        groups
+        TagsRegistry {
+            registries: groups,
+            ..Default::default()
+        }
     }
 }
 
@@ -101,12 +104,6 @@ pub struct TagsRegistry {
 
 pub(super) fn build(app: &mut App) {
     app.init_resource::<StartupTags>()
-        .add_systems(
-            PreStartup,
-            resolve_default_tags
-                .after(crate::codec::freeze_registry_codec)
-                .in_set(RegistrySet),
-        )
         .add_systems(PostStartup, cache_tags_packet.in_set(RegistrySet))
         .add_systems(PostUpdate, cache_tags_packet.in_set(RegistrySet));
 }
@@ -125,17 +122,13 @@ impl TagsRegistry {
     /// for the IDs assigned to clients after startup.
     pub fn default_tags() -> chunkedge_protocol::packets::configuration::UpdateTagsS2c<'static> {
         chunkedge_protocol::packets::configuration::UpdateTagsS2c {
-            groups: Cow::Owned(StartupTags::default().resolve(&RegistryCodec::default())),
+            groups: Cow::Owned(
+                StartupTags::default()
+                    .resolve(&crate::StartupCodec::default().finalize())
+                    .registries,
+            ),
         }
     }
-}
-
-fn resolve_default_tags(world: &mut World) {
-    let startup = world.remove_resource::<StartupTags>().unwrap();
-    world.insert_resource(TagsRegistry {
-        registries: startup.resolve(world.resource::<RegistryCodec>()),
-        ..Default::default()
-    });
 }
 
 fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMut<TagsRegistry>) {

@@ -600,7 +600,7 @@ fn handle_gamemode_command(
     }
 }
 
-fn configure_registries(mut dimensions: ResMut<DimensionTypeRegistry>) {
+fn configure_registries(mut dimensions: ResMut<StartupDimensionTypes>) {
     dimensions.insert(Ident::new("pooland").unwrap(), DimensionType::default());
 }
 

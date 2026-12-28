@@ -691,10 +691,11 @@ mod tests {
 
     #[test]
     fn configuration_preserves_custom_registry_entries_and_ids() -> anyhow::Result<()> {
-        let mut codec = RegistryCodec::default();
+        let mut codec = chunkedge_server::registry::StartupCodec::default();
         let songs = codec.registry_mut(ident!("jukebox_song"));
         songs[0].name = ident!("test:song").into();
         songs.swap(0, 1);
+        let codec = codec.finalize();
 
         let mut tags = TagsRegistry::default();
         tags.registries = TagsRegistry::default_tags().groups.into_owned();

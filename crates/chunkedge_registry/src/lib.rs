@@ -12,10 +12,10 @@ use std::ops::{Index, IndexMut};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-pub use biome::BiomeRegistry;
+pub use biome::{BiomeRegistry, StartupBiomes};
 use chunkedge_ident::Ident;
-pub use codec::RegistryCodec;
-pub use dimension_type::DimensionTypeRegistry;
+pub use codec::{RegistryCodec, StartupCodec};
+pub use dimension_type::{DimensionTypeRegistry, StartupDimensionTypes};
 use indexmap::IndexMap;
 use indexmap::map::Entry;
 pub use tags::{StartupTags, TagsRegistry};
@@ -37,12 +37,37 @@ impl Plugin for RegistryPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(PreStartup, (RegistrySetup, RegistrySet).chain());
 
-        codec::build(app);
+        app.init_resource::<StartupCodec>()
+            .add_systems(PreStartup, load_defaults.before(RegistrySetup))
+            .add_systems(PreStartup, finalize.in_set(RegistrySet));
         tags::build(app);
     }
 }
 
-#[derive(Clone, Debug)]
+fn load_defaults(world: &mut World) {
+    let codec = world.resource::<StartupCodec>();
+    let biomes = biome::load(codec);
+    let dimensions = dimension_type::load(codec);
+    world.insert_resource(biomes);
+    world.insert_resource(dimensions);
+}
+
+fn finalize(world: &mut World) {
+    let mut codec = world.remove_resource::<StartupCodec>().unwrap();
+    let biomes = BiomeRegistry::finalize(world.remove_resource().unwrap(), &mut codec);
+    let dimensions = DimensionTypeRegistry::finalize(world.remove_resource().unwrap(), &mut codec);
+    let codec = codec.finalize();
+    let tags = world
+        .remove_resource::<StartupTags>()
+        .unwrap()
+        .resolve(&codec);
+    world.insert_resource(biomes);
+    world.insert_resource(dimensions);
+    world.insert_resource(codec);
+    world.insert_resource(tags);
+}
+
+#[derive(Resource, Clone, Debug)]
 pub struct Registry<I, V> {
     items: IndexMap<Ident<String>, V>,
     _marker: PhantomData<I>,
@@ -183,8 +208,8 @@ mod tests {
     use chunkedge_server_common::{ServerPlugin, ServerSettings};
 
     use super::*;
-    use crate::biome::{Biome, BiomePlugin};
-    use crate::dimension_type::{DimensionType, DimensionTypePlugin};
+    use crate::biome::Biome;
+    use crate::dimension_type::DimensionType;
 
     fn registry_app() -> App {
         let mut app = App::new();
@@ -193,12 +218,7 @@ mod tests {
             compression_threshold: CompressionThreshold(-1),
             ..Default::default()
         });
-        app.add_plugins((
-            ServerPlugin,
-            RegistryPlugin,
-            BiomePlugin,
-            DimensionTypePlugin,
-        ));
+        app.add_plugins((ServerPlugin, RegistryPlugin));
         app
     }
 
@@ -210,7 +230,7 @@ mod tests {
         let mut app = registry_app();
         app.add_systems(
             PreStartup,
-            (|mut codec: ResMut<RegistryCodec>| {
+            (|mut codec: ResMut<StartupCodec>| {
                 codec.registry_mut(ident!("frog_variant")).clear();
             })
             .in_set(RegistrySetup),
@@ -224,7 +244,7 @@ mod tests {
         let mut app = registry_app();
         app.add_systems(
             PreStartup,
-            (|mut codec: ResMut<RegistryCodec>| {
+            (|mut codec: ResMut<StartupCodec>| {
                 codec
                     .registries_mut()
                     .insert(ident!("villager_type").into(), vec![]);
@@ -239,7 +259,7 @@ mod tests {
         let mut app = registry_app();
         app.add_systems(
             PreStartup,
-            (|mut biomes: ResMut<BiomeRegistry>, mut dimensions: ResMut<DimensionTypeRegistry>| {
+            (|mut biomes: ResMut<StartupBiomes>, mut dimensions: ResMut<StartupDimensionTypes>| {
                 assert!(biomes.get(ident!("plains")).is_some());
                 assert!(dimensions.get(ident!("overworld")).is_some());
                 biomes
@@ -280,7 +300,7 @@ mod tests {
         let mut app = registry_app();
         app.add_systems(
             PreStartup,
-            (|mut tags: ResMut<StartupTags>, mut biomes: ResMut<BiomeRegistry>| {
+            (|mut tags: ResMut<StartupTags>, mut biomes: ResMut<StartupBiomes>| {
                 biomes.remove(ident!("bamboo_jungle")).unwrap();
                 biomes
                     .insert(ident!("test:mesa"), Biome::default())
@@ -320,9 +340,9 @@ mod tests {
         let mut app = registry_app();
         app.add_systems(
             PreStartup,
-            (|mut codec: ResMut<RegistryCodec>,
+            (|mut codec: ResMut<StartupCodec>,
               mut tags: ResMut<StartupTags>,
-              mut biomes: ResMut<BiomeRegistry>| {
+              mut biomes: ResMut<StartupBiomes>| {
                 codec.registry_mut(ident!("damage_type")).swap(0, 1);
                 biomes.remove(ident!("wooded_badlands"));
                 let group = tags.dynamic.get_mut("minecraft:worldgen/biome").unwrap();
@@ -353,34 +373,5 @@ mod tests {
         let explosions = names("minecraft:damage_type", "minecraft:is_explosion");
         assert!(explosions.contains(&"minecraft:bad_respawn_point"));
         assert!(!explosions.contains(&"minecraft:arrow"));
-    }
-
-    #[test]
-    #[should_panic(expected = "BiomeRegistry is frozen")]
-    fn cannot_add_biomes_after_startup() {
-        let mut app = registry_app();
-        app.update();
-        app.world_mut()
-            .resource_mut::<BiomeRegistry>()
-            .insert(ident!("test:late"), Biome::default());
-    }
-
-    #[test]
-    #[should_panic(expected = "DimensionTypeRegistry is frozen")]
-    fn cannot_edit_dimension_types_after_startup() {
-        let mut app = registry_app();
-        app.update();
-        app.world_mut().resource_mut::<DimensionTypeRegistry>()[ident!("overworld")].height = 16;
-    }
-
-    #[test]
-    #[should_panic(expected = "RegistryCodec is frozen")]
-    fn cannot_bypass_freeze_through_codec() {
-        let mut app = registry_app();
-        app.update();
-        app.world_mut()
-            .resource_mut::<RegistryCodec>()
-            .registry_mut(BiomeRegistry::KEY)
-            .clear();
     }
 }

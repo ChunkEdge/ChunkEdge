@@ -576,27 +576,26 @@ mod variant_tests {
     #[test]
     fn tracked_variants_follow_registry_order() {
         let mut app = App::new();
-        app.init_resource::<RegistryCodec>();
-        app.add_systems(Startup, |mut codec: ResMut<RegistryCodec>| {
-            let entries = codec.registries_mut();
-            entries
-                .get_mut("minecraft:frog_variant")
-                .unwrap()
-                .swap(0, 2);
-            entries
-                .get_mut("minecraft:cat_sound_variant")
-                .unwrap()
-                .swap(0, 1);
-            let paintings = entries.get_mut("minecraft:painting_variant").unwrap();
-            let mut custom = paintings[0].clone();
-            custom.name = chunkedge_protocol::Ident::new("test:mural").unwrap().into();
-            let chunkedge_nbt::Value::Compound(data) = &mut custom.element else {
-                unreachable!()
-            };
-            data.insert("width", 3);
-            data.insert("height", 2);
-            paintings.insert(0, custom);
-        });
+        let mut codec = chunkedge_registry::StartupCodec::default();
+        let entries = codec.registries_mut();
+        entries
+            .get_mut("minecraft:frog_variant")
+            .unwrap()
+            .swap(0, 2);
+        entries
+            .get_mut("minecraft:cat_sound_variant")
+            .unwrap()
+            .swap(0, 1);
+        let paintings = entries.get_mut("minecraft:painting_variant").unwrap();
+        let mut custom = paintings[0].clone();
+        custom.name = chunkedge_protocol::Ident::new("test:mural").unwrap().into();
+        let chunkedge_nbt::Value::Compound(data) = &mut custom.element else {
+            unreachable!()
+        };
+        data.insert("width", 3);
+        data.insert("height", 2);
+        paintings.insert(0, custom);
+        app.insert_resource(codec.finalize());
         add_tracked_data_systems(&mut app);
         let frog = app
             .world_mut()

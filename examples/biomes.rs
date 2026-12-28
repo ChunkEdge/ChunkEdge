@@ -21,7 +21,7 @@ pub fn main() {
         .run();
 }
 
-fn configure_registries(mut biomes: ResMut<BiomeRegistry>) {
+fn configure_registries(mut biomes: ResMut<StartupBiomes>) {
     let colors = [
         0xeb4034, 0xffffff, 0xe3d810, 0x1fdbde, 0x1121d1, 0xe60ed7, 0xe68f0e, 0x840ee6, 0x0ee640,
     ];

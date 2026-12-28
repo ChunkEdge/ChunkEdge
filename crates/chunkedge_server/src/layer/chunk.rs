@@ -138,10 +138,6 @@ impl ChunkLayer {
         biomes: &BiomeRegistry,
         server: &Server,
     ) -> Self {
-        assert!(
-            dimensions.is_frozen() && biomes.is_frozen(),
-            "registries must be frozen before creating a chunk layer"
-        );
         let dim = &dimensions
             .get(dimension_type)
             .expect("invalid dimension type");

@@ -1,16 +1,15 @@
 //! Minecraft's dimension types and the dimension type registry.
 //!
-//! Defaults load in [`PreStartup`]. Customize them in [`RegistrySetup`] before
+//! Defaults load in [`bevy_app::PreStartup`]. Customize them in [`crate::RegistrySetup`] before
 //! creating chunk layers.
 //! Layers and clients must agree on dimension type IDs and world heights.
 //!
-//! After [`RegistrySetup`], this registry freezes and writes its entries to the
-//! [`RegistryCodec`]. The entire codec then freezes before clients can join.
+//! After [`crate::RegistrySetup`], this registry freezes and writes its entries to the
+//! [`crate::RegistryCodec`]. The entire codec then freezes before clients can join.
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::sync::LazyLock;
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_ident::{Ident, ident};
 use chunkedge_nbt::serde::ser::CompoundSerializer;
@@ -18,29 +17,15 @@ use chunkedge_nbt::{Compound, Value};
 use serde::{Deserialize, Serialize};
 use tracing::error;
 
-use crate::codec::{RegistryCodec, RegistryValue};
-use crate::{Registry, RegistryIdx, RegistrySet, RegistrySetup};
-pub struct DimensionTypePlugin;
+use crate::RegistryIdx;
+use crate::codec::{RegistryValue, StartupCodec};
 
-impl Plugin for DimensionTypePlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<DimensionTypeRegistry>()
-            .add_systems(
-                PreStartup,
-                load_default_dimension_types.before(RegistrySetup),
-            )
-            .add_systems(
-                PreStartup,
-                freeze_dimension_type_registry
-                    .after(RegistrySetup)
-                    .before(RegistrySet),
-            );
-    }
-}
+/// Edit these entries during [`crate::RegistrySetup`].
+pub type StartupDimensionTypes = crate::Registry<DimensionTypeId, DimensionType>;
 
-/// Loads the default dimension types from the registry codec.
-fn load_default_dimension_types(mut reg: ResMut<DimensionTypeRegistry>, codec: Res<RegistryCodec>) {
-    let mut helper = move || -> anyhow::Result<()> {
+pub(super) fn load(codec: &StartupCodec) -> StartupDimensionTypes {
+    let mut reg = StartupDimensionTypes::default();
+    let mut helper = || -> anyhow::Result<()> {
         for value in codec.registry(DimensionTypeRegistry::KEY) {
             let mut dimension_type = DimensionType::deserialize(value.element.clone())?;
 
@@ -55,42 +40,32 @@ fn load_default_dimension_types(mut reg: ResMut<DimensionTypeRegistry>, codec: R
     if let Err(e) = helper() {
         error!("failed to load default dimension types from registry codec: {e:#}");
     }
+    reg
 }
 
-fn freeze_dimension_type_registry(
-    mut reg: ResMut<DimensionTypeRegistry>,
-    mut codec: ResMut<RegistryCodec>,
-) {
-    reg.frozen = true;
-    let dimension_types = codec.registry_mut(DimensionTypeRegistry::KEY);
-
-    dimension_types.clear();
-
-    dimension_types.extend(reg.iter().map(|(_, name, dim)| {
-        RegistryValue {
-            name: name.into(),
-            element: dim
-                .serialize(CompoundSerializer)
-                .expect("failed to serialize dimension type")
-                .into(),
-        }
-    }));
-}
-
-/// Configure this resource in [`RegistrySetup`]. Mutable access to its entries
-/// panics once the registry is frozen.
-#[derive(Resource, Default, Debug)]
+#[derive(Resource, Debug)]
 pub struct DimensionTypeRegistry {
-    frozen: bool,
-    reg: Registry<DimensionTypeId, DimensionType>,
+    reg: StartupDimensionTypes,
 }
 
 impl DimensionTypeRegistry {
-    pub fn is_frozen(&self) -> bool {
-        self.frozen
-    }
-
     pub const KEY: Ident<&'static str> = ident!("dimension_type");
+    pub(super) fn finalize(reg: StartupDimensionTypes, codec: &mut StartupCodec) -> Self {
+        let dimension_types = codec.registry_mut(DimensionTypeRegistry::KEY);
+
+        dimension_types.clear();
+
+        dimension_types.extend(reg.iter().map(|(_, name, dim)| {
+            RegistryValue {
+                name: name.into(),
+                element: dim
+                    .serialize(CompoundSerializer)
+                    .expect("failed to serialize dimension type")
+                    .into(),
+            }
+        }));
+        Self { reg }
+    }
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug)]
@@ -118,21 +93,10 @@ impl RegistryIdx for DimensionTypeId {
 }
 
 impl Deref for DimensionTypeRegistry {
-    type Target = Registry<DimensionTypeId, DimensionType>;
+    type Target = crate::Registry<DimensionTypeId, DimensionType>;
 
     fn deref(&self) -> &Self::Target {
         &self.reg
-    }
-}
-
-impl DerefMut for DimensionTypeRegistry {
-    #[track_caller]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        assert!(
-            !self.frozen,
-            "DimensionTypeRegistry is frozen. Configure dimension types in RegistrySetup during PreStartup."
-        );
-        &mut self.reg
     }
 }
 
@@ -187,7 +151,7 @@ impl Default for DimensionType {
     /// Extracted overworld settings from the registry codec, with full bright hack applied.
     fn default() -> Self {
         static DEFAULT: LazyLock<DimensionType> = LazyLock::new(|| {
-            let codec = RegistryCodec::default();
+            let codec = StartupCodec::default();
             let overworld = codec
                 .registry(DimensionTypeRegistry::KEY)
                 .iter()

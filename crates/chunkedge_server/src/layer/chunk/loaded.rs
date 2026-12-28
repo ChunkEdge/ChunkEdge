@@ -340,10 +340,10 @@ impl LoadedChunk {
         if self.changed_biomes {
             self.changed_biomes = false;
 
-            messages.send_local_infallible(LocalMsg::ChangeBiome { pos }, |buf| {
+            messages.send_local(LocalMsg::ChangeBiome { pos }, |buf| {
                 for sect in &self.sections {
                     sect.biomes
-                        .encode_mc_format(&mut *buf)
+                        .encode_mc_format(bytes::BufMut::writer(&mut *buf))
                         .expect("paletted container encode should always succeed");
                 }
             });

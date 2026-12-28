@@ -95,10 +95,12 @@ pub struct ClientSpawnQuery {
 }
 
 pub(super) fn initial_join(
+    mut commands: Commands,
     codec: Res<RegistryCodec>,
     tags: Res<TagsRegistry>,
     mut clients: Query<
         (
+            Entity,
             &mut Client,
             &EntityId,
             &VisibleChunkLayer,
@@ -108,7 +110,7 @@ pub(super) fn initial_join(
     >,
     chunk_layers: Query<&ChunkLayer>,
 ) {
-    for (mut client, entity_id, visible_chunk_layer, spawn) in &mut clients {
+    for (entity, mut client, entity_id, visible_chunk_layer, spawn) in &mut clients {
         let Ok(chunk_layer) = chunk_layers.get(visible_chunk_layer.0) else {
             continue;
         };
@@ -130,7 +132,7 @@ pub(super) fn initial_join(
 
         // The login packet is prepended so that it's sent before all the other packets.
         // Some packets don't work correctly when sent before the game join packet.
-        client.enc.write_packet_front(&LoginS2c {
+        if let Err(err) = client.enc.prepend_packet(&LoginS2c {
             entity_id: entity_id.get(),
             is_hardcore: spawn.is_hardcore.0,
             game_mode: *spawn.game_mode,
@@ -151,7 +153,11 @@ pub(super) fn initial_join(
             enforces_secure_chat: true,
             // FIXME: add missing sea_level
             sea_level: VarInt(0),
-        });
+        }) {
+            tracing::warn!("Failed to encode login: {err:#}");
+            commands.entity(entity).remove::<Client>();
+            continue;
+        }
 
         tags.write_sync_tags(&mut *client);
 

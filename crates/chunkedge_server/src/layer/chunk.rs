@@ -225,8 +225,8 @@ impl ChunkLayer {
         self.chunks.retain(|pos, chunk| {
             if !f(*pos, chunk) {
                 self.messages
-                    .send_local_infallible(LocalMsg::ChangeChunkState { pos: *pos }, |b| {
-                        b.push(Self::UNLOAD)
+                    .send_local(LocalMsg::ChangeChunkState { pos: *pos }, |b| {
+                        b.extend_from_slice(&[Self::UNLOAD])
                     });
 
                 false
@@ -571,11 +571,11 @@ impl<'a> OccupiedChunkEntry<'a> {
     }
 
     pub fn insert(&mut self, chunk: UnloadedChunk) -> UnloadedChunk {
-        self.messages.send_local_infallible(
+        self.messages.send_local(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::OVERWRITE),
+            |b| b.extend_from_slice(&[ChunkLayer::OVERWRITE]),
         );
 
         self.entry.get_mut().insert(chunk)
@@ -590,11 +590,11 @@ impl<'a> OccupiedChunkEntry<'a> {
     }
 
     pub fn remove(self) -> UnloadedChunk {
-        self.messages.send_local_infallible(
+        self.messages.send_local(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::UNLOAD),
+            |b| b.extend_from_slice(&[ChunkLayer::UNLOAD]),
         );
 
         self.entry.remove().remove()
@@ -604,11 +604,11 @@ impl<'a> OccupiedChunkEntry<'a> {
         let pos = *self.entry.key();
         let chunk = self.entry.get_mut().remove();
 
-        self.messages.send_local_infallible(
+        self.messages.send_local(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::UNLOAD),
+            |b| b.extend_from_slice(&[ChunkLayer::UNLOAD]),
         );
 
         (pos, chunk)
@@ -627,11 +627,11 @@ impl<'a> VacantChunkEntry<'a> {
         let mut loaded = LoadedChunk::new(self.info.height, self.info.biome_registry_len);
         loaded.insert(chunk);
 
-        self.messages.send_local_infallible(
+        self.messages.send_local(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::LOAD),
+            |b| b.extend_from_slice(&[ChunkLayer::LOAD]),
         );
 
         self.entry.insert(loaded)

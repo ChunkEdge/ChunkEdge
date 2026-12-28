@@ -97,12 +97,6 @@ impl PacketEncoder {
         Ok(())
     }
 
-    pub fn write_packet_front<P: Packet + Encode>(&mut self, pkt: &P) {
-        let start = self.batch.buf.len();
-        self.write_packet(pkt);
-        self.batch.buf.rotate_left(start);
-    }
-
     /// Appends a complete frame. On failure the previous contents are preserved.
     pub fn append_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
         self.write_packet_fallible(pkt)
@@ -225,6 +219,26 @@ impl<'a> PacketWriter<'a> {
             #[cfg(feature = "compression")]
             scratch: None,
         }
+    }
+
+    /// Append directly to shared staging storage. An unhandled failure belongs
+    /// only to this broadcast, so discard its bytes and return the error separately.
+    pub fn stage<R, F: FnOnce(&mut PacketWriter) -> R>(
+        buf: &mut BytesMut,
+        threshold: CompressionThreshold,
+        f: F,
+    ) -> (R, Option<PacketTooLarge>) {
+        let start = buf.len();
+        let mut batch = PacketBatch {
+            buf: std::mem::take(buf),
+            error: None,
+        };
+        let result = f(&mut PacketWriter::new(&mut batch, threshold));
+        *buf = batch.buf;
+        if batch.error.is_some() {
+            buf.truncate(start);
+        }
+        (result, batch.error.map(|err| *err))
     }
 
     fn append<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {

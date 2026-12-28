@@ -255,7 +255,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = old_layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    old_layer.messages.send_local_infallible(
+                    old_layer.messages.send_local(
                         LocalMsg::DespawnEntity {
                             pos: old_chunk_pos,
                             dest_layer: Entity::PLACEHOLDER,
@@ -278,7 +278,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = old_layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    old_layer.messages.send_local_infallible(
+                    old_layer.messages.send_local(
                         LocalMsg::DespawnEntity {
                             pos: old_chunk_pos,
                             dest_layer: layer_id.0,
@@ -295,7 +295,7 @@ fn change_entity_positions(
             if let Ok(mut layer) = layers.get_mut(layer_id.0)
                 && layer.entities.entry(chunk_pos).or_default().insert(entity)
             {
-                layer.messages.send_local_infallible(
+                layer.messages.send_local(
                     LocalMsg::SpawnEntity {
                         pos: chunk_pos,
                         src_layer: old_layer_id.get(),
@@ -311,7 +311,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    layer.messages.send_local_infallible(
+                    layer.messages.send_local(
                         LocalMsg::DespawnEntityTransition {
                             pos: old_chunk_pos,
                             dest_pos: chunk_pos,
@@ -321,7 +321,7 @@ fn change_entity_positions(
                 }
 
                 if layer.entities.entry(chunk_pos).or_default().insert(entity) {
-                    layer.messages.send_local_infallible(
+                    layer.messages.send_local(
                         LocalMsg::SpawnEntityTransition {
                             pos: chunk_pos,
                             src_pos: old_chunk_pos,
@@ -376,9 +376,7 @@ fn send_entity_update_messages(
 
 fn send_layer_despawn_messages(mut layers: Query<&mut EntityLayer, With<Despawned>>) {
     for mut layer in &mut layers {
-        layer
-            .messages
-            .send_global_infallible(GlobalMsg::DespawnLayer, |_| {});
+        layer.messages.send_global(GlobalMsg::DespawnLayer, |_| {});
     }
 }
 

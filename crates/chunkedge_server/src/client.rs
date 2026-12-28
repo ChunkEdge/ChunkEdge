@@ -722,11 +722,11 @@ fn handle_layer_messages(
                 for (msg, payload) in messages.iter_global() {
                     match msg {
                         crate::layer::chunk::GlobalMsg::Packet => {
-                            client.write_packet_batch(payload);
+                            client.write_packet_batch(messages.global_packet(msg, payload));
                         }
                         crate::layer::chunk::GlobalMsg::PacketExcept { except } => {
                             if self_entity != except {
-                                client.write_packet_batch(payload);
+                                client.write_packet_batch(messages.global_packet(msg, payload));
                             }
                         }
                     }
@@ -738,11 +738,11 @@ fn handle_layer_messages(
                 // Local messages
                 messages.query_local(old_view, |msg, payload| match msg {
                     crate::layer::chunk::LocalMsg::PacketAt { .. } => {
-                        client.write_packet_batch(payload);
+                        client.write_packet_batch(messages.local_packet(msg, payload));
                     }
                     crate::layer::chunk::LocalMsg::PacketAtExcept { except, .. } => {
                         if self_entity != except {
-                            client.write_packet_batch(payload);
+                            client.write_packet_batch(messages.local_packet(msg, payload));
                         }
                     }
                     crate::layer::chunk::LocalMsg::RadiusAt {
@@ -750,7 +750,7 @@ fn handle_layer_messages(
                         radius_squared,
                     } => {
                         if in_radius(block_pos, center, radius_squared) {
-                            client.write_packet_batch(payload);
+                            client.write_packet_batch(messages.local_packet(msg, payload));
                         }
                     }
                     crate::layer::chunk::LocalMsg::RadiusAtExcept {
@@ -759,11 +759,11 @@ fn handle_layer_messages(
                         except,
                     } => {
                         if self_entity != except && in_radius(block_pos, center, radius_squared) {
-                            client.write_packet_batch(payload);
+                            client.write_packet_batch(messages.local_packet(msg, payload));
                         }
                     }
                     crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
-                        let data = payload.expect("non-packet message");
+                        let data = payload;
                         // Leave room for chunk positions, length prefixes and zlib overhead.
                         // A single large chunk still goes through the normal packet limits.
                         if !chunk_biome_buf.is_empty()
@@ -783,7 +783,7 @@ fn handle_layer_messages(
                         });
                     }
                     crate::layer::chunk::LocalMsg::ChangeChunkState { pos } => {
-                        match payload.expect("non-packet message") {
+                        match payload {
                             [ChunkLayer::LOAD, .., ChunkLayer::UNLOAD] => {
                                 // Chunk is being loaded and unloaded on the
                                 // same tick, so there's no need to do anything.
@@ -827,11 +827,11 @@ fn handle_layer_messages(
                     for (msg, payload) in messages.iter_global() {
                         match msg {
                             crate::layer::entity::GlobalMsg::Packet => {
-                                client.write_packet_batch(payload);
+                                client.write_packet_batch(messages.global_packet(msg, payload));
                             }
                             crate::layer::entity::GlobalMsg::PacketExcept { except } => {
                                 if self_entity != except {
-                                    client.write_packet_batch(payload);
+                                    client.write_packet_batch(messages.global_packet(msg, payload));
                                 }
                             }
                             crate::layer::entity::GlobalMsg::DespawnLayer => {
@@ -847,7 +847,7 @@ fn handle_layer_messages(
                     messages.query_local(old_view, |msg, payload| match msg {
                         crate::layer::entity::LocalMsg::DespawnEntity { dest_layer, .. } => {
                             if !old_visible_entity_layers.0.contains(&dest_layer) {
-                                let mut bytes = payload.expect("non-packet message");
+                                let mut bytes = payload;
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -861,7 +861,7 @@ fn handle_layer_messages(
                             ..
                         } => {
                             if !old_view.contains(dest_pos) {
-                                let mut bytes = payload.expect("non-packet message");
+                                let mut bytes = payload;
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -872,7 +872,7 @@ fn handle_layer_messages(
                         }
                         crate::layer::entity::LocalMsg::SpawnEntity { src_layer, .. } => {
                             if !old_visible_entity_layers.0.contains(&src_layer) {
-                                let mut bytes = payload.expect("non-packet message");
+                                let mut bytes = payload;
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -894,7 +894,7 @@ fn handle_layer_messages(
                             src_pos, ..
                         } => {
                             if !old_view.contains(src_pos) {
-                                let mut bytes = payload.expect("non-packet message");
+                                let mut bytes = payload;
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -913,11 +913,11 @@ fn handle_layer_messages(
                             }
                         }
                         crate::layer::entity::LocalMsg::PacketAt { .. } => {
-                            client.write_packet_batch(payload);
+                            client.write_packet_batch(messages.local_packet(msg, payload));
                         }
                         crate::layer::entity::LocalMsg::PacketAtExcept { except, .. } => {
                             if self_entity != except {
-                                client.write_packet_batch(payload);
+                                client.write_packet_batch(messages.local_packet(msg, payload));
                             }
                         }
                         crate::layer::entity::LocalMsg::RadiusAt {
@@ -925,7 +925,7 @@ fn handle_layer_messages(
                             radius_squared,
                         } => {
                             if in_radius(block_pos, center, radius_squared) {
-                                client.write_packet_batch(payload);
+                                client.write_packet_batch(messages.local_packet(msg, payload));
                             }
                         }
                         crate::layer::entity::LocalMsg::RadiusAtExcept {
@@ -935,7 +935,7 @@ fn handle_layer_messages(
                         } => {
                             if self_entity != except && in_radius(block_pos, center, radius_squared)
                             {
-                                client.write_packet_batch(payload);
+                                client.write_packet_batch(messages.local_packet(msg, payload));
                             }
                         }
                     });

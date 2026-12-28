@@ -1,13 +1,15 @@
+use bytes::BytesMut;
 use core::fmt;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use chunkedge_protocol::encode::{PacketBatch, PacketBytes, PacketTooLarge, PacketWriter};
+use chunkedge_protocol::encode::{PacketBytes, PacketTooLarge, PacketWriter};
 use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 
-type Span = Result<Range<u32>, Box<PacketTooLarge>>;
+type Span = Range<u32>;
 
 /// A message buffer of global messages (`G`) and local messages (`L`) meant for
 /// consumption by clients. Local messages are those that have some spatial
@@ -33,8 +35,9 @@ pub struct Messages<G, L> {
     global: Vec<(G, Span)>,
     local: Vec<(L, Span)>,
     bvh: ChunkBvh<MessagePair<L>>,
-    scratch: PacketBatch,
-    staging: Vec<u8>,
+    global_failures: BTreeMap<G, PacketTooLarge>,
+    local_failures: BTreeMap<L, PacketTooLarge>,
+    staging: BytesMut,
     ready: Vec<u8>,
     is_ready: bool,
 }
@@ -48,25 +51,25 @@ where
         Self::default()
     }
 
-    pub(crate) fn send_global_infallible(&mut self, msg: G, f: impl FnOnce(&mut Vec<u8>)) {
+    pub(crate) fn send_global(&mut self, msg: G, f: impl FnOnce(&mut BytesMut)) {
         debug_assert!(!self.is_ready);
         let start = self.staging.len();
         f(&mut self.staging);
         push(
             &mut self.global,
             msg,
-            Ok(start as u32..self.staging.len() as u32),
+            start as u32..self.staging.len() as u32,
         );
     }
 
-    pub(crate) fn send_local_infallible(&mut self, msg: L, f: impl FnOnce(&mut Vec<u8>)) {
+    pub(crate) fn send_local(&mut self, msg: L, f: impl FnOnce(&mut BytesMut)) {
         debug_assert!(!self.is_ready);
         let start = self.staging.len();
         f(&mut self.staging);
         push(
             &mut self.local,
             msg,
-            Ok(start as u32..self.staging.len() as u32),
+            start as u32..self.staging.len() as u32,
         );
     }
 
@@ -76,9 +79,25 @@ where
         threshold: CompressionThreshold,
         f: impl FnOnce(&mut PacketWriter) -> R,
     ) -> R {
-        let (result, span) = self.stage_packets(threshold, f);
-        push(&mut self.local, msg, span);
+        debug_assert!(!self.is_ready);
+        let start = self.staging.len();
+        let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
+        if let Some(err) = failure {
+            self.local_failures.insert(msg.clone(), err);
+        }
+        push(
+            &mut self.local,
+            msg,
+            start as u32..self.staging.len() as u32,
+        );
         result
+    }
+
+    pub(crate) fn local_packet<'a>(&self, audience: L, bytes: &'a [u8]) -> PacketBytes<'a> {
+        self.local_failures
+            .get(&audience)
+            .copied()
+            .map_or(Ok(bytes), Err)
     }
 
     pub(super) fn send_global_packets<R>(
@@ -87,29 +106,25 @@ where
         threshold: CompressionThreshold,
         f: impl FnOnce(&mut PacketWriter) -> R,
     ) -> R {
-        let (result, span) = self.stage_packets(threshold, f);
-        push(&mut self.global, msg, span);
+        debug_assert!(!self.is_ready);
+        let start = self.staging.len();
+        let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
+        if let Some(err) = failure {
+            self.global_failures.insert(msg.clone(), err);
+        }
+        push(
+            &mut self.global,
+            msg,
+            start as u32..self.staging.len() as u32,
+        );
         result
     }
 
-    fn stage_packets<R>(
-        &mut self,
-        threshold: CompressionThreshold,
-        f: impl FnOnce(&mut PacketWriter) -> R,
-    ) -> (R, Span) {
-        debug_assert!(!self.is_ready);
-        self.scratch.clear();
-        let result = f(&mut PacketWriter::new(&mut self.scratch, threshold));
-        let span = self
-            .scratch
-            .as_bytes()
-            .map(|bytes| {
-                let start = self.staging.len();
-                self.staging.extend_from_slice(bytes);
-                start as u32..self.staging.len() as u32
-            })
-            .map_err(Box::new);
-        (result, span)
+    pub(crate) fn global_packet<'a>(&self, audience: G, bytes: &'a [u8]) -> PacketBytes<'a> {
+        self.global_failures
+            .get(&audience)
+            .copied()
+            .map_or(Ok(bytes), Err)
     }
 
     /// Readies messages to be read by clients.
@@ -129,24 +144,17 @@ where
             // Sort must be stable.
             msgs.sort_by_key(|(msg, _)| msg.clone());
 
-            for (_, span) in msgs.iter_mut() {
-                if let Ok(range) = span {
-                    let start = ready.len();
-                    ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
-                    *range = start as u32..ready.len() as u32;
-                }
+            for (_, range) in msgs.iter_mut() {
+                let start = ready.len();
+                ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
+                *range = start as u32..ready.len() as u32;
             }
 
             msgs.dedup_by(|(right, next), (left, current)| {
                 if left != right {
                     return false;
                 }
-                // A failed batch invalidates the entire route.
-                if next.is_err() {
-                    std::mem::swap(current, next);
-                } else if let (Ok(a), Ok(b)) = (current, next) {
-                    a.end = b.end;
-                }
+                current.end = next.end;
                 true
             });
         }
@@ -166,6 +174,8 @@ where
         assert!(self.is_ready);
         self.is_ready = false;
 
+        self.local_failures.clear();
+        self.global_failures.clear();
         self.local.clear();
         self.global.clear();
         self.staging.clear();
@@ -176,26 +186,22 @@ where
         self.global.shrink_to_fit();
         self.local.shrink_to_fit();
         self.bvh.shrink_to_fit();
-        self.scratch.shrink_to_fit();
-        self.staging.shrink_to_fit();
+        self.staging = BytesMut::from(self.staging.as_ref());
         self.ready.shrink_to_fit();
     }
 
-    fn bytes(&self, span: &Span) -> PacketBytes<'_> {
-        match span {
-            Ok(r) => Ok(&self.ready[r.start as usize..r.end as usize]),
-            Err(err) => Err(**err),
-        }
+    fn bytes(&self, span: &Span) -> &[u8] {
+        &self.ready[span.start as usize..span.end as usize]
     }
 
-    pub fn iter_global(&self) -> impl Iterator<Item = (G, PacketBytes<'_>)> + '_ {
+    pub fn iter_global(&self) -> impl Iterator<Item = (G, &[u8])> + '_ {
         debug_assert!(self.is_ready);
         self.global
             .iter()
             .map(|(msg, span)| (msg.clone(), self.bytes(span)))
     }
 
-    pub fn query_local<'a, F: FnMut(L, PacketBytes<'a>)>(&'a self, view: ChunkView, mut f: F) {
+    pub fn query_local<'a, F: FnMut(L, &'a [u8])>(&'a self, view: ChunkView, mut f: F) {
         debug_assert!(self.is_ready);
         self.bvh
             .query(view, |pair| f(pair.msg.clone(), self.bytes(&pair.range)));
@@ -204,12 +210,11 @@ where
 
 fn push<M: Eq>(messages: &mut Vec<(M, Span)>, msg: M, span: Span) {
     // Global and local messages share staging, so only merge adjacent bytes.
-    if let Some((prev, Ok(a))) = messages.last_mut()
+    if let Some((prev, a)) = messages.last_mut()
         && *prev == msg
-        && let Ok(b) = &span
-        && a.end == b.start
+        && a.end == span.start
     {
-        a.end = b.end;
+        a.end = span.end;
     } else {
         messages.push((msg, span));
     }
@@ -221,7 +226,8 @@ impl<G, L> Default for Messages<G, L> {
             global: Default::default(),
             local: Default::default(),
             bvh: Default::default(),
-            scratch: Default::default(),
+            global_failures: Default::default(),
+            local_failures: Default::default(),
             staging: Default::default(),
             ready: Default::default(),
             is_ready: Default::default(),
@@ -272,18 +278,18 @@ mod tests {
     fn interleaved_messages_keep_separate_bytes() {
         let mut messages = Messages::<(), ChunkPos>::new();
         let pos = ChunkPos::new(-32, -55);
-        messages.send_global_infallible((), |b| b.extend_from_slice(&[1, 42]));
-        messages.send_local_infallible(pos, |b| b.push(0));
-        messages.send_global_infallible((), |b| b.extend_from_slice(&[1, 43]));
-        messages.send_local_infallible(pos, |b| b.push(1));
+        messages.send_global((), |b| b.extend_from_slice(&[1, 42]));
+        messages.send_local(pos, |b| b.extend_from_slice(&[0]));
+        messages.send_global((), |b| b.extend_from_slice(&[1, 43]));
+        messages.send_local(pos, |b| b.extend_from_slice(&[1]));
         messages.ready();
 
         let mut global = messages.iter_global();
-        assert_eq!(global.next().unwrap().1.unwrap(), &[1, 42, 1, 43]);
+        assert_eq!(global.next().unwrap().1, &[1, 42, 1, 43]);
         assert!(global.next().is_none());
         let mut local = Vec::new();
         messages.query_local(ChunkView::new(pos, 2), |_, range| {
-            local.extend_from_slice(range.unwrap());
+            local.extend_from_slice(range);
         });
         assert_eq!(local, [0, 1]);
     }
@@ -298,16 +304,16 @@ mod tests {
 
         let mut messages = Messages::<TestMsg, DummyLocal>::new();
 
-        messages.send_global_infallible(TestMsg::Foo, |b| b.extend_from_slice(&[1, 2, 3]));
-        messages.send_global_infallible(TestMsg::Bar, |b| b.extend_from_slice(&[4, 5, 6]));
-        messages.send_global_infallible(TestMsg::Foo, |b| b.extend_from_slice(&[7, 8, 9]));
+        messages.send_global(TestMsg::Foo, |b| b.extend_from_slice(&[1, 2, 3]));
+        messages.send_global(TestMsg::Bar, |b| b.extend_from_slice(&[4, 5, 6]));
+        messages.send_global(TestMsg::Foo, |b| b.extend_from_slice(&[7, 8, 9]));
 
         messages.ready();
 
         for (msg, range) in messages.iter_global() {
             match msg {
-                TestMsg::Foo => assert_eq!(range.unwrap(), &[1, 2, 3, 7, 8, 9]),
-                TestMsg::Bar => assert_eq!(range.unwrap(), &[4, 5, 6]),
+                TestMsg::Foo => assert_eq!(range, &[1, 2, 3, 7, 8, 9]),
+                TestMsg::Bar => assert_eq!(range, &[4, 5, 6]),
             }
         }
 

@@ -19,6 +19,56 @@ use crate::testing::ScenarioSingleClient;
 use crate::{BlockState, ChunkView, Despawned, Server};
 
 #[test]
+fn layer_writers_apply_exclusions_and_chunk_visibility() {
+    use crate::layer::Layer;
+    use crate::protocol::{WritePacket, packets::play::KeepAliveS2c};
+
+    let ScenarioSingleClient {
+        mut app,
+        layer,
+        client,
+        mut helper,
+    } = ScenarioSingleClient::new();
+    app.update();
+    helper.clear_received();
+
+    fn broadcast(layer: &mut impl Layer, client: bevy_ecs::entity::Entity) {
+        layer.write_packet(&KeepAliveS2c { id: 1 });
+        layer
+            .except_writer(client)
+            .write_packet(&KeepAliveS2c { id: 2 });
+        layer
+            .view_writer([0, 0])
+            .write_packet(&KeepAliveS2c { id: 3 });
+        layer
+            .view_except_writer([0, 0], client)
+            .write_packet(&KeepAliveS2c { id: 4 });
+        layer
+            .view_writer([100, 0])
+            .write_packet(&KeepAliveS2c { id: 5 });
+    }
+
+    broadcast(
+        &mut *app.world_mut().get_mut::<ChunkLayer>(layer).unwrap(),
+        client,
+    );
+    broadcast(
+        &mut *app.world_mut().get_mut::<EntityLayer>(layer).unwrap(),
+        client,
+    );
+    app.update();
+    let mut ids = helper
+        .collect_received()
+        .0
+        .iter()
+        .filter(|frame| frame.id == KeepAliveS2c::ID)
+        .map(|frame| frame.decode::<KeepAliveS2c>().unwrap().id)
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 1, 3, 3]);
+}
+
+#[test]
 fn layer_broadcasts_use_block_radii_and_include_the_boundary() {
     use crate::layer::Layer;
     use crate::protocol::{BlockPos, WritePacket, packets::play::KeepAliveS2c};

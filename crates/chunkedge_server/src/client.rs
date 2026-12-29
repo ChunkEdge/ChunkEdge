@@ -703,7 +703,6 @@ fn handle_layer_messages(
     entities: Query<(EntityInitQuery, &OldPosition)>,
 ) {
     use crate::layer::message::Delivery::{Event, Packets};
-    use crate::layer::message::LocalPackets;
     use crate::layer::{chunk, entity};
 
     clients.par_iter_mut().for_each(
@@ -734,15 +733,7 @@ fn handle_layer_messages(
 
                 // Local messages
                 messages.query_local(old_view, |msg| match msg {
-                    Packets(LocalPackets::PacketAt { .. }, payload) => {
-                        client.write_packet_batch(payload);
-                    }
-                    Packets(LocalPackets::PacketAtExcept { except, .. }, payload) => {
-                        if self_entity != except {
-                            client.write_packet_batch(payload);
-                        }
-                    }
-                    Packets(LocalPackets::Sphere(area), payload) => {
+                    Packets(area, payload) => {
                         if area.includes(self_entity, block_pos) {
                             client.write_packet_batch(payload);
                         }
@@ -873,15 +864,7 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        Packets(LocalPackets::PacketAt { .. }, payload) => {
-                            client.write_packet_batch(payload);
-                        }
-                        Packets(LocalPackets::PacketAtExcept { except, .. }, payload) => {
-                            if self_entity != except {
-                                client.write_packet_batch(payload);
-                            }
-                        }
-                        Packets(LocalPackets::Sphere(area), payload) => {
+                        Packets(area, payload) => {
                             if area.includes(self_entity, block_pos) {
                                 client.write_packet_batch(payload);
                             }

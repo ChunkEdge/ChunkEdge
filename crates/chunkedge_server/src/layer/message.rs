@@ -4,23 +4,35 @@ use std::ops::Range;
 use bevy_ecs::entity::Entity;
 use bytes::BytesMut;
 use chunkedge_protocol::encode::{PacketBytes, PacketEncodeError, PacketWriter};
-use chunkedge_protocol::{ChunkPos, CompressionThreshold};
+use chunkedge_protocol::{BlockPos, ChunkPos, CompressionThreshold};
 
-use super::Sphere;
+use super::{Recipients, Sphere};
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum LocalPackets {
-    PacketAt { pos: ChunkPos },
-    PacketAtExcept { pos: ChunkPos, except: Entity },
+    View {
+        pos: ChunkPos,
+        except: Option<Entity>,
+    },
     Sphere(Sphere),
+}
+
+impl LocalPackets {
+    // The BVH already checked chunk visibility or the sphere's bounding box.
+    pub(crate) fn includes(self, entity: Entity, pos: BlockPos) -> bool {
+        match self {
+            Self::View { except, .. } => except != Some(entity),
+            Self::Sphere(area) => area.includes(entity, pos),
+        }
+    }
 }
 
 impl GetChunkPos for LocalPackets {
     fn chunk_pos(&self) -> ChunkPos {
         match *self {
-            Self::PacketAt { pos } | Self::PacketAtExcept { pos, .. } => pos,
+            Self::View { pos, .. } => pos,
             Self::Sphere(area) => area.center.into(),
         }
     }
@@ -28,7 +40,7 @@ impl GetChunkPos for LocalPackets {
     fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
         match *self {
             Self::Sphere(area) => Some(area.chunk_bounds()),
-            _ => None,
+            Self::View { .. } => None,
         }
     }
 }
@@ -164,40 +176,35 @@ where
         );
     }
 
-    pub(super) fn send_local_packets<R>(
+    pub(super) fn send_packets<R>(
         &mut self,
-        msg: LocalPackets,
         threshold: CompressionThreshold,
-        f: impl FnOnce(&mut PacketWriter) -> R,
+        recipients: Recipients,
+        except: Option<Entity>,
+        f: impl FnOnce(&mut PacketWriter<'_>) -> R,
     ) -> R {
         debug_assert!(!self.is_ready);
         let start = self.staging.len();
         let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
-        push(
-            &mut self.local,
-            Kind::Packets(msg, failure),
-            start as u32..self.staging.len() as u32,
-        );
+        let range = start as u32..self.staging.len() as u32;
+        match recipients {
+            Recipients::Global => push(&mut self.global, Kind::Packets(except, failure), range),
+            Recipients::View(pos) => push(
+                &mut self.local,
+                Kind::Packets(LocalPackets::View { pos, except }, failure),
+                range,
+            ),
+            Recipients::Radius { center, radius } => {
+                let target = LocalPackets::Sphere(Sphere {
+                    center,
+                    radius,
+                    except,
+                });
+                push(&mut self.local, Kind::Packets(target, failure), range);
+            }
+        }
         result
     }
-
-    pub(super) fn send_global_packets<R>(
-        &mut self,
-        msg: Option<Entity>,
-        threshold: CompressionThreshold,
-        f: impl FnOnce(&mut PacketWriter) -> R,
-    ) -> R {
-        debug_assert!(!self.is_ready);
-        let start = self.staging.len();
-        let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
-        push(
-            &mut self.global,
-            Kind::Packets(msg, failure),
-            start as u32..self.staging.len() as u32,
-        );
-        result
-    }
-
     /// Readies messages to be read by clients.
     pub(crate) fn ready(&mut self) {
         debug_assert!(!self.is_ready);
@@ -322,8 +329,9 @@ mod tests {
         let pos = ChunkPos::new(-32, -55);
         let threshold = CompressionThreshold::default();
         for i in [0, 1] {
-            messages
-                .send_global_packets(None, threshold, |w| w.write_packet_batch(Ok(&[1, 42 + i])));
+            messages.send_packets(threshold, Recipients::Global, None, |w| {
+                w.write_packet_bytes(&[1, 42 + i])
+            });
             messages.send_after_packets(pos, |b| b.extend_from_slice(&[i]));
         }
         messages.ready();
@@ -352,15 +360,20 @@ mod tests {
             writer.write_packet_batch(Err(anyhow::anyhow!("failed packet").into()));
         };
         let threshold = CompressionThreshold::default();
-        messages.send_global_packets(None, threshold, |w| w.write_packet_batch(Ok(&[1])));
-        messages.send_global_packets(Some(Entity::PLACEHOLDER), threshold, |w| {
-            w.write_packet_batch(Ok(&[2]))
+        messages.send_packets(threshold, Recipients::Global, None, |w| {
+            w.write_packet_bytes(&[1])
         });
-        messages.send_global_packets(None, threshold, fail);
-        messages.send_local_packets(LocalPackets::PacketAt { pos }, threshold, fail);
+        messages.send_packets(
+            threshold,
+            Recipients::Global,
+            Some(Entity::PLACEHOLDER),
+            |w| w.write_packet_bytes(&[2]),
+        );
+        messages.send_packets(threshold, Recipients::Global, None, fail);
+        messages.send_packets(threshold, Recipients::View(pos), None, fail);
         messages.send_before_packets(pos, |b| b.extend_from_slice(&[3]));
-        messages.send_local_packets(LocalPackets::PacketAt { pos }, threshold, |w| {
-            w.write_packet_batch(Ok(&[4]))
+        messages.send_packets(threshold, Recipients::View(pos), None, |w| {
+            w.write_packet_bytes(&[4])
         });
         messages.ready();
 
@@ -385,7 +398,9 @@ mod tests {
         assert_eq!(seen, ["event", "failure"]);
 
         messages.unready();
-        messages.send_global_packets(None, threshold, |w| w.write_packet_batch(Ok(&[4])));
+        messages.send_packets(threshold, Recipients::Global, None, |w| {
+            w.write_packet_bytes(&[4])
+        });
         messages.ready();
         assert!(matches!(
             messages.iter_global().next(),

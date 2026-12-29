@@ -27,8 +27,8 @@ use rustc_hash::FxHashMap;
 pub use unloaded::UnloadedChunk;
 
 use super::bvh::GetChunkPos;
-use super::message::{LocalPackets, Messages};
-use super::{Layer, Sphere, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::message::Messages;
+use super::{Layer, Recipients, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 
 /// A [`Component`] containing the [chunks](LoadedChunk) and [dimension
 /// information](chunkedge_registry::dimension_type::DimensionTypeId) of a
@@ -412,98 +412,21 @@ impl ChunkLayer {
 }
 
 impl Layer for ChunkLayer {
-    type ExceptWriter<'a> = ExceptWriter<'a>;
-
-    type ViewWriter<'a> = ViewWriter<'a>;
-
-    type ViewExceptWriter<'a> = ViewExceptWriter<'a>;
-
-    type RadiusWriter<'a> = RadiusWriter<'a>;
-
-    type RadiusExceptWriter<'a> = RadiusExceptWriter<'a>;
-
-    fn except_writer(&mut self, except: Entity) -> Self::ExceptWriter<'_> {
-        ExceptWriter {
-            layer: self,
-            except,
-        }
-    }
-
-    fn view_writer(&mut self, pos: impl Into<ChunkPos>) -> Self::ViewWriter<'_> {
-        ViewWriter {
-            layer: self,
-            pos: pos.into(),
-        }
-    }
-
-    fn view_except_writer(
+    fn with_recipients<R>(
         &mut self,
-        pos: impl Into<ChunkPos>,
-        except: Entity,
-    ) -> Self::ViewExceptWriter<'_> {
-        ViewExceptWriter {
-            layer: self,
-            pos: pos.into(),
-            except,
-        }
-    }
-
-    fn radius_writer(
-        &mut self,
-        center: impl Into<BlockPos>,
-        radius: u32,
-    ) -> Self::RadiusWriter<'_> {
-        RadiusWriter {
-            layer: self,
-            center: center.into(),
-            radius,
-        }
-    }
-
-    fn radius_except_writer(
-        &mut self,
-        center: impl Into<BlockPos>,
-        radius: u32,
-        except: Entity,
-    ) -> Self::RadiusExceptWriter<'_> {
-        RadiusExceptWriter {
-            layer: self,
-            center: center.into(),
-            radius,
-            except,
-        }
+        recipients: Recipients,
+        except: Option<Entity>,
+        f: impl FnOnce(&mut PacketWriter<'_>) -> R,
+    ) -> R {
+        self.messages
+            .send_packets(self.info.threshold, recipients, except, f)
     }
 }
 
-impl_layer_writers!(ChunkLayer, info.threshold);
-
-pub struct ExceptWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    except: Entity,
-}
-
-pub struct ViewWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    pos: ChunkPos,
-}
-
-pub struct ViewExceptWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    pos: ChunkPos,
-    except: Entity,
-}
-
-pub struct RadiusWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    center: BlockPos,
-    radius: u32,
-}
-
-pub struct RadiusExceptWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    center: BlockPos,
-    radius: u32,
-    except: Entity,
+impl WritePacket for ChunkLayer {
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.with_recipients(Recipients::Global, None, f)
+    }
 }
 
 #[derive(Debug)]

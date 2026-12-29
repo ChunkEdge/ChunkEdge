@@ -236,6 +236,16 @@ impl<'a> PacketWriter<'a> {
         }
     }
 
+    /// Approximate payload budget for batching. Framing and compression determine
+    /// whether the encoded packet actually fits.
+    pub(crate) fn batch_budget(&self) -> usize {
+        #[cfg(feature = "compression")]
+        if self.threshold.0 >= 0 {
+            return MAX_UNCOMPRESSED_SIZE;
+        }
+        MAX_PACKET_SIZE as usize
+    }
+
     /// Append directly to shared staging storage. An unhandled failure belongs
     /// only to this broadcast, so discard its bytes and return the error separately.
     pub fn stage<R, F: FnOnce(&mut PacketWriter) -> R>(

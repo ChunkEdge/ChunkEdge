@@ -90,6 +90,7 @@ public class Main implements ModInitializer {
                                 new Blocks(),
                                 new StaticRegistries(server),
                                 new RequiredRegistryEntries(server),
+                                new RegistryReferences(server),
                                 new Tags(server),
                                 new Paintings(server),
                                 new Enchants(server),

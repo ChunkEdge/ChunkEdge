@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use chunkedge_ident::Ident;
+use chunkedge_nbt::value::ValueRef;
 use chunkedge_nbt::{Compound, Value};
 use tracing::error;
 
@@ -181,6 +182,53 @@ impl StartupCodec {
                 );
             }
         }
+        codec.validate_references();
         codec
+    }
+}
+
+impl RegistryCodec {
+    fn validate_references(&self) {
+        let references: BTreeMap<&str, BTreeMap<&str, &str>> =
+            serde_json::from_slice(include_bytes!("../extracted/registry_references.json"))
+                .expect("failed to decode registry references");
+
+        for (source, fields) in references {
+            let Some(entries) = self.registries.get(source) else {
+                continue;
+            };
+            for (path, target) in fields {
+                let fields = path.split('/').skip(1).collect::<Vec<_>>();
+                for entry in entries {
+                    visit_references(entry.element.as_value_ref(), &fields, &|name| {
+                        let name = Ident::new(name).expect("invalid registry reference");
+                        assert!(
+                            self.entry_id(target, name.as_str()).is_some(),
+                            "{source} entry {} at {path} references missing {target} entry {name}",
+                            entry.name
+                        );
+                    });
+                }
+            }
+        }
+    }
+}
+
+// Follow only fields where vanilla resolved a holder. Other strings, such as
+// asset IDs, can have the same names as registry entries.
+fn visit_references(value: ValueRef, path: &[&str], visit: &impl Fn(&str)) {
+    match (value, path) {
+        (ValueRef::String(name), []) => visit(name),
+        (ValueRef::Compound(compound), [field, rest @ ..]) => {
+            if let Some(child) = compound.get(*field) {
+                visit_references(child.as_value_ref(), rest, visit);
+            }
+        }
+        (ValueRef::List(items), ["*", rest @ ..]) => {
+            for item in items {
+                visit_references(item, rest, visit);
+            }
+        }
+        _ => {}
     }
 }

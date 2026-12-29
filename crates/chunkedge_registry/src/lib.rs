@@ -223,6 +223,54 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "references missing minecraft:world_clock entry minecraft:overworld")]
+    fn retained_dimensions_require_their_clock() {
+        let mut app = registry_app();
+        app.world_mut()
+            .resource_mut::<StartupCodec>()
+            .registry_mut(ident!("world_clock"))
+            .retain(|entry| entry.name.as_str() != "minecraft:overworld");
+        app.update();
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "minecraft:timeline entry minecraft:day at /clock references missing"
+    )]
+    fn retained_timeline_requires_its_clock_even_without_dimensions() {
+        let mut codec = StartupCodec::default();
+        codec.registry_mut(ident!("dimension_type")).clear();
+        codec.registry_mut(ident!("world_clock")).clear();
+        codec.finalize();
+    }
+
+    #[test]
+    #[should_panic(expected = "references missing minecraft:damage_type entry minecraft:thorns")]
+    fn nested_enchantment_references_are_checked() {
+        let mut codec = StartupCodec::default();
+        codec
+            .registry_mut(ident!("damage_type"))
+            .retain(|entry| entry.name.as_str() != "minecraft:thorns");
+        codec.finalize();
+    }
+
+    #[test]
+    fn replacing_references_allows_removing_the_old_clock() {
+        let mut codec = StartupCodec::default();
+        codec
+            .registry_mut(ident!("world_clock"))
+            .retain(|entry| entry.name.as_str() != "minecraft:overworld");
+        codec.registry_mut(ident!("timeline")).clear();
+        for entry in codec.registry_mut(ident!("dimension_type")) {
+            let chunkedge_nbt::Value::Compound(dim) = &mut entry.element else {
+                unreachable!()
+            };
+            dim.insert("default_clock", "the_end");
+        }
+        codec.finalize();
+    }
+
+    #[test]
     #[should_panic(expected = "registry minecraft:frog_variant must contain at least one entry")]
     fn empty_variant_registry_is_rejected() {
         let mut app = registry_app();

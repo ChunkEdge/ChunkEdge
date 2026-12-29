@@ -60,6 +60,12 @@ pub struct PacketBatch {
 pub type PacketBytes<'a> = Result<&'a [u8], PacketEncodeError>;
 
 impl PacketBatch {
+    fn record_error<P: Packet>(&mut self, err: anyhow::Error) {
+        warn!("Failed to write packet '{}': {err:#}", P::NAME);
+        self.error
+            .get_or_insert_with(|| err.context(P::NAME).into());
+    }
+
     pub fn as_bytes(&self) -> PacketBytes<'_> {
         match &self.error {
             Some(err) => Err(err.clone()),
@@ -102,6 +108,15 @@ impl PacketEncoder {
         self.batch.buf.extend_from_slice(bytes)
     }
 
+    /// Writes a frame before all queued packets. Like [`WritePacket::write_packet`],
+    /// an encoding failure invalidates the entire batch.
+    pub fn write_packet_front<P: Packet + Encode>(&mut self, pkt: &P) {
+        if let Err(err) = self.prepend_packet(pkt) {
+            self.batch.record_error::<P>(err);
+        }
+    }
+
+    /// Prepends a complete frame. On failure the previous contents are preserved.
     pub fn prepend_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
         let start = self.batch.buf.len();
         self.append_packet(pkt)?;
@@ -158,11 +173,7 @@ pub trait WritePacket {
     fn write_packet<P: Packet + Encode>(&mut self, packet: &P) {
         self.with_writer(|writer| {
             if let Err(err) = writer.append(packet) {
-                warn!("Failed to write packet '{}': {err:#}", P::NAME);
-                writer
-                    .batch
-                    .error
-                    .get_or_insert_with(|| err.context(P::NAME).into());
+                writer.batch.record_error::<P>(err);
             }
         });
     }
@@ -435,6 +446,20 @@ mod tests {
         assert!(encoder.take().is_err());
         encoder.clear();
         assert!(encoder.take().unwrap().is_empty());
+    }
+
+    #[test]
+    fn failed_front_write_invalidates_queued_and_later_packets() {
+        let mut encoder = PacketEncoder::new();
+        encoder.write_packet(&KeepAliveS2c { id: 1 });
+        encoder.write_packet_front(&HelloC2s {
+            username: Bounded("12345678901234567"),
+            profile_id: uuid::Uuid::nil(),
+        });
+        encoder.write_packet(&KeepAliveS2c { id: 2 });
+        let error = encoder.take().unwrap_err();
+        assert!(error.0.is::<chunkedge_binary::BoundExceeded>());
+        assert!(encoder.take().is_err());
     }
 
     #[test]

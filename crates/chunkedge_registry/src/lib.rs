@@ -456,6 +456,40 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_group_preserves_only_startup_tag_names() {
+        use chunkedge_protocol::VarInt;
+
+        let mut app = registry_app();
+        let group = ident!("memory_module_type");
+        let startup = ident!("test:startup");
+        let runtime = ident!("test:runtime");
+        app.world_mut()
+            .resource_mut::<StartupTags>()
+            .static_groups
+            .entry(group.into())
+            .or_default()
+            .insert(startup.into(), vec![VarInt(0)]);
+        app.update();
+        app.world_mut()
+            .resource_mut::<TagsRegistry>()
+            .registries
+            .get_mut(group.as_str())
+            .unwrap()
+            .insert(runtime.into(), vec![VarInt(0)]);
+        app.update();
+        app.world_mut()
+            .resource_mut::<TagsRegistry>()
+            .registries
+            .remove(group.as_str());
+        app.update();
+
+        let tags = app.world().resource::<TagsRegistry>();
+        let remaining = &tags.registries[group.as_str()];
+        assert!(remaining[startup.as_str()].is_empty());
+        assert!(!remaining.contains_key(runtime.as_str()));
+    }
+
+    #[test]
     fn clearing_timeline_tags_keeps_references_bound_in_both_phases() {
         use chunkedge_protocol::{
             PacketDecoder,

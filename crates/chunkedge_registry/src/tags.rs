@@ -42,24 +42,12 @@ impl Default for StartupTags {
     }
 }
 
-fn restore_definitions<T>(
-    groups: &mut BTreeMap<Ident<String>, TagGroup<T>>,
-    defaults: &BTreeMap<Ident<String>, TagGroup<T>>,
-) {
-    for (registry, tags) in defaults {
-        let group = groups.entry(registry.clone()).or_default();
-        for name in tags.keys() {
-            if !group.contains_key(name) {
-                group.insert(name.clone(), Vec::new());
-            }
-        }
-    }
+fn known_registry(codec: &RegistryCodec, key: &Ident<String>) -> bool {
+    STATIC_REGISTRIES.contains(key.as_str()) || codec.registries().contains_key(key)
 }
 
 impl StartupTags {
-    pub(super) fn resolve(mut self, codec: &RegistryCodec) -> TagsRegistry {
-        restore_definitions(&mut self.dynamic, &DEFAULT_TAGS.dynamic);
-        restore_definitions(&mut self.static_groups, &DEFAULT_TAGS.static_groups);
+    pub(super) fn resolve(self, codec: &RegistryCodec) -> TagsRegistry {
         let mut groups = self.static_groups;
         for (registry, tags) in self.dynamic {
             if !codec.registries().contains_key(&registry) {
@@ -80,16 +68,28 @@ impl StartupTags {
                 .collect();
             groups.insert(registry, entries);
         }
-        let definitions = groups
+
+        // A registry can refer to any default or startup tag, even if its members
+        // were cleared during setup. Runtime additions have no such references.
+        let mut required_tags: BTreeMap<_, BTreeSet<_>> = DEFAULT_TAGS
+            .dynamic
             .iter()
-            .filter(|(key, _)| {
-                STATIC_REGISTRIES.contains(key.as_str()) || codec.registries().contains_key(*key)
-            })
-            .map(|(key, group)| (key.clone(), group.keys().cloned().collect()))
+            .filter(|(key, _)| codec.registries().contains_key(*key))
+            .map(|(key, tags)| (key.clone(), tags.keys().cloned().collect()))
             .collect();
+        for (key, tags) in DEFAULT_TAGS.static_groups.iter().chain(&groups) {
+            if known_registry(codec, key) {
+                required_tags
+                    .entry(key.clone())
+                    .or_default()
+                    .extend(tags.keys().cloned());
+            }
+        }
+
         TagsRegistry {
             registries: groups,
-            definitions,
+            required_tags,
+            sent_groups: BTreeSet::new(),
             play: PacketBatch::default(),
             configuration: PacketBatch::default(),
         }
@@ -107,7 +107,8 @@ impl StartupTags {
 #[derive(Debug, Resource)]
 pub struct TagsRegistry {
     pub registries: RegistryMap,
-    definitions: BTreeMap<Ident<String>, Vec<Ident<String>>>,
+    required_tags: BTreeMap<Ident<String>, BTreeSet<Ident<String>>>,
+    sent_groups: BTreeSet<Ident<String>>,
     play: PacketBatch,
     configuration: PacketBatch,
 }
@@ -119,6 +120,30 @@ pub(super) fn build(app: &mut App) {
 }
 
 impl TagsRegistry {
+    fn normalize(&mut self, codec: &RegistryCodec) {
+        self.registries.retain(|key, _| {
+            let valid = known_registry(codec, key);
+            if !valid {
+                tracing::warn!("Ignoring tags for unknown registry {key}");
+            }
+            valid
+        });
+
+        for (id, names) in &self.required_tags {
+            let group = self.registries.entry(id.clone()).or_default();
+            for name in names {
+                if !group.contains_key(name) {
+                    group.insert(name.clone(), Vec::new());
+                }
+            }
+        }
+
+        // Clients retain omitted groups. Send an empty group to clear its tags.
+        for id in &self.sent_groups {
+            self.registries.entry(id.clone()).or_default();
+        }
+    }
+
     /// Returns bytes of the cached [`UpdateTagsS2c`] packet.
     pub fn sync_tags_packet(&self) -> PacketBytes<'_> {
         self.play.as_bytes()
@@ -140,31 +165,7 @@ fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMu
     }
 
     let tags = tags.into_inner();
-    // Vanilla looks up every registry, even for empty groups. Filter before
-    // either packet cache or the set of previously sent groups sees the key.
-    tags.registries.retain(|key, _| {
-        let valid =
-            STATIC_REGISTRIES.contains(key.as_str()) || codec.registries().contains_key(key);
-        if !valid {
-            tracing::warn!("Ignoring tags for unknown registry {key}");
-        }
-        valid
-    });
-    // Clients retain omitted groups. Remember runtime groups too, but only
-    // startup definitions can be referenced by the finalized registries.
-    for id in tags.registries.keys() {
-        if !tags.definitions.contains_key(id) {
-            tags.definitions.insert(id.clone(), Vec::new());
-        }
-    }
-    for (id, names) in &tags.definitions {
-        let group = tags.registries.entry(id.clone()).or_default();
-        for name in names {
-            if !group.contains_key(name) {
-                group.insert(name.clone(), Vec::new());
-            }
-        }
-    }
+    tags.normalize(&codec);
 
     let threshold = server.compression_threshold();
     let groups = &tags.registries;
@@ -178,4 +179,8 @@ fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMu
             groups: Cow::Borrowed(groups),
         },
     );
+
+    if tags.play.as_bytes().is_ok() {
+        tags.sent_groups.extend(groups.keys().cloned());
+    }
 }

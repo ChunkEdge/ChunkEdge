@@ -367,7 +367,7 @@ async fn handle_login(
     io.send_packet(&LoginFinishedS2c {
         uuid: info.uuid,
         username: info.username.as_str().into(),
-        properties: Default::default(),
+        properties: Bounded(Cow::Borrowed(&info.properties.0)),
         session_id: Uuid::new_v4(),
         options: ConnectionOptions::new().with_compression(compress),
     })
@@ -676,12 +676,9 @@ fn parse_velocity_player_info(
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn login_acknowledgement_and_compressed_configuration_share_a_buffer()
-    -> anyhow::Result<()> {
+    fn login_state(mode: ConnectionMode) -> SharedNetworkState {
         use crate::{NetworkPlugin, NetworkSettings};
         use chunkedge_server::{ServerPlugin, ServerSettings};
-        use tokio::io::AsyncWriteExt;
 
         let threshold = CompressionThreshold(1);
         let mut app = bevy_app::App::new();
@@ -690,7 +687,7 @@ mod tests {
             ..Default::default()
         });
         app.insert_resource(NetworkSettings {
-            connection_mode: ConnectionMode::Offline,
+            connection_mode: mode,
             tokio_handle: Some(tokio::runtime::Handle::current()),
             ..Default::default()
         });
@@ -698,14 +695,27 @@ mod tests {
         let shared = app.world().resource::<SharedNetworkState>();
         *shared.0.tags_packet.write().unwrap() = Some(Bytes::new());
 
+        shared.clone()
+    }
+
+    async fn buffered_login(
+        shared: &SharedNetworkState,
+        address: &str,
+    ) -> anyhow::Result<PacketIo> {
         // Queue one read explicitly so TCP segmentation cannot hide a framing error.
         let mut client = PacketEncoder::new();
+        client.append_packet(&IntentionC2s {
+            protocol_version: VarInt(PROTOCOL_VERSION),
+            server_address: Bounded(address),
+            server_port: 25565,
+            intent: HandShakeIntent::Login,
+        })?;
         client.append_packet(&HelloC2s {
             username: Bounded("Tester"),
             profile_id: Uuid::nil(),
         })?;
         client.append_packet(&LoginAcknowledgedC2s)?;
-        client.set_compression(threshold);
+        client.set_compression(shared.0.threshold);
         client.append_packet(&ClientInformationC2s {
             locale: Bounded("en_us"),
             view_distance: 12,
@@ -724,21 +734,64 @@ mod tests {
         let mut decoder = PacketDecoder::new();
         decoder.queue_bytes(client.take()?);
 
-        // Only the server writes to the socket. An unexpected read gets EOF.
         let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let mut peer = TcpStream::connect(listener.local_addr()?).await?;
+        let peer = TcpStream::connect(listener.local_addr()?).await?;
         let (stream, addr) = listener.accept().await?;
-        peer.shutdown().await?;
-        let mut io = PacketIo::new(stream, PacketEncoder::new(), decoder);
-        let handshake = HandshakeData {
-            protocol_version: PROTOCOL_VERSION,
-            ..Default::default()
-        };
-        let (info, _cleanup) = handle_login(shared, &mut io, addr, handshake, Bytes::new())
-            .await?
-            .expect("offline login should succeed");
+        let io = PacketIo::new(stream, PacketEncoder::new(), decoder);
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            handle_handshake(shared.clone(), io, addr, Bytes::new()),
+        )
+        .await??;
+        Ok(PacketIo::new(
+            peer,
+            PacketEncoder::new(),
+            PacketDecoder::new(),
+        ))
+    }
+
+    #[tokio::test]
+    async fn login_acknowledgement_and_compressed_configuration_share_a_buffer()
+    -> anyhow::Result<()> {
+        let shared = login_state(ConnectionMode::Offline);
+        let _peer = buffered_login(&shared, "localhost").await?;
+        let info = shared.0.new_clients_recv.try_recv()?;
         assert_eq!(info.locale, "en_us");
         assert_eq!(info.view_distance, 12);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn invalid_profile_cannot_reach_the_shared_player_list() -> anyhow::Result<()> {
+        let shared = login_state(ConnectionMode::BungeeCord);
+        let property = Property {
+            name: "key".to_owned(),
+            value: "value".to_owned(),
+            signature: None,
+        };
+        let address = |count| {
+            let properties = serde_json::to_string(&vec![property.clone(); count]).unwrap();
+            format!("localhost\x00127.0.0.1\0{}\0{properties}", Uuid::new_v4())
+        };
+
+        let mut peer = buffered_login(&shared, &address(16)).await?;
+        peer.recv_packet::<SetupCompressionS2c>().await?;
+        let profile = peer.recv_packet::<LoginFinishedS2c>().await?;
+        assert_eq!(profile.properties.0.as_ref(), vec![property.clone(); 16]);
+        let mut existing = shared.0.new_clients_recv.try_recv()?;
+
+        let Err(err) = buffered_login(&shared, &address(17)).await else {
+            panic!("accepted an oversized profile");
+        };
+        assert!(err.is::<chunkedge_binary::BoundExceeded>(), "{err:#}");
+        assert!(shared.0.new_clients_recv.is_empty());
+        assert_eq!(
+            shared
+                .player_count()
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+        assert!(existing.conn.try_recv()?.is_none());
         Ok(())
     }
 

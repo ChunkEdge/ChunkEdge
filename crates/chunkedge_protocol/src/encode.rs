@@ -20,11 +20,11 @@ pub struct PacketTooLarge {
     pub limit: usize,
 }
 
-fn check_size<P: Packet>(size: usize, limit: usize) -> anyhow::Result<()> {
+fn check_size(packet: &'static str, size: usize, limit: usize) -> anyhow::Result<()> {
     ensure!(
         size <= limit,
         PacketTooLarge {
-            packet: P::NAME,
+            packet,
             unit: "packet bytes",
             size,
             limit
@@ -127,6 +127,18 @@ impl PacketEncoder {
     /// Appends a complete frame. On failure the previous contents are preserved.
     pub fn append_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
         self.write_packet_fallible(pkt)
+    }
+
+    /// Frames a packet ID and an already encoded body using the current
+    /// compression settings. On failure the previous contents are preserved.
+    pub fn append_raw_packet(&mut self, id: i32, body: &[u8]) -> anyhow::Result<()> {
+        self.with_writer(|writer| {
+            writer.append_frame("raw packet", |buf| {
+                VarInt(id).encode((&mut *buf).writer())?;
+                buf.extend_from_slice(body);
+                Ok(())
+            })
+        })
     }
 
     /// Takes and optionally encrypts the buffered frames. Failed batches
@@ -278,18 +290,24 @@ impl<'a> PacketWriter<'a> {
     }
 
     fn append<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
+        self.append_frame(P::NAME, |buf| pkt.encode_with_id(buf.writer()))
+    }
+
+    fn append_frame(
+        &mut self,
+        name: &'static str,
+        encode: impl FnOnce(&mut BytesMut) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let start = self.batch.buf.len();
-        let result = self.encode_packet(pkt);
+        let result = encode(&mut self.batch.buf).and_then(|()| self.finish_frame(name, start));
         if result.is_err() {
             self.batch.buf.truncate(start);
         }
         result
     }
 
-    fn encode_packet<P: Packet + Encode>(&mut self, pkt: &P) -> anyhow::Result<()> {
+    fn finish_frame(&mut self, name: &'static str, start: usize) -> anyhow::Result<()> {
         let buf = &mut self.batch.buf;
-        let start = buf.len();
-        pkt.encode_with_id((&mut *buf).writer())?;
         let len = buf.len() - start;
         let compression = self.threshold.0 >= 0;
 
@@ -298,14 +316,14 @@ impl<'a> PacketWriter<'a> {
             use flate2::{Compression, bufread::ZlibEncoder};
             use std::io::Read;
 
-            check_size::<P>(len, MAX_UNCOMPRESSED_SIZE)?;
+            check_size(name, len, MAX_UNCOMPRESSED_SIZE)?;
             let mut tmp = Vec::new();
             let scratch = self.scratch.as_deref_mut().unwrap_or(&mut tmp);
             scratch.clear();
             let mut z = ZlibEncoder::new(&buf[start..], Compression::new(4));
             let size = VarInt(len as i32);
             let packet_len = size.written_size() + z.read_to_end(scratch)?;
-            check_size::<P>(packet_len, MAX_PACKET_SIZE as usize)?;
+            check_size(name, packet_len, MAX_PACKET_SIZE as usize)?;
 
             buf.truncate(start);
             let mut writer = (&mut *buf).writer();
@@ -317,7 +335,7 @@ impl<'a> PacketWriter<'a> {
 
         // Below the compression threshold the extra data length is zero.
         let extra = usize::from(compression);
-        check_size::<P>(len + extra, MAX_PACKET_SIZE as usize)?;
+        check_size(name, len + extra, MAX_PACKET_SIZE as usize)?;
         let size = VarInt((len + extra) as i32);
         let prefix = size.written_size() + extra;
         buf.put_bytes(0, prefix);
@@ -361,8 +379,35 @@ mod tests {
             assert_eq!(size.limit, limit);
             assert!(size.size > limit);
         }
+        let err = enc.append_raw_packet(128, data).unwrap_err();
+        let size = err.downcast::<PacketTooLarge>().unwrap();
+        assert_eq!(size.limit, limit);
+        assert!(size.size > limit);
         assert_eq!(enc.take().unwrap(), original);
         assert_eq!(buf.as_bytes().unwrap(), original);
+    }
+
+    #[test]
+    fn raw_packet_frames_multibyte_id_and_body() {
+        let mut enc = PacketEncoder::new();
+        enc.append_raw_packet(300, &[7, 8]).unwrap();
+        assert_eq!(&enc.take().unwrap()[..], &[4, 0xac, 2, 7, 8]);
+    }
+
+    #[cfg(feature = "compression")]
+    #[test]
+    fn raw_and_typed_frames_match_at_compression_threshold() {
+        let packet = KeepAliveS2c { id: 123 };
+        let body = packet.id.to_be_bytes();
+        let len = VarInt(KeepAliveS2c::ID).written_size() + body.len();
+        let mut enc = PacketEncoder::new();
+        for threshold in [len, len + 1] {
+            enc.set_compression(CompressionThreshold(threshold as i32));
+            enc.append_packet(&packet).unwrap();
+            let expected = enc.take().unwrap();
+            enc.append_raw_packet(KeepAliveS2c::ID, &body).unwrap();
+            assert_eq!(enc.take().unwrap(), expected);
+        }
     }
 
     #[test]

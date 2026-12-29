@@ -1,24 +1,101 @@
-use bytes::BytesMut;
-use core::fmt;
+use std::fmt;
 use std::ops::Range;
 
+use bevy_ecs::entity::Entity;
+use bytes::BytesMut;
 use chunkedge_protocol::encode::{PacketBytes, PacketEncodeError, PacketWriter};
 use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 
+use super::Sphere;
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 
-#[derive(Clone, Debug)]
-struct Span {
-    range: Range<u32>,
-    failure: Option<PacketEncodeError>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum LocalPackets {
+    PacketAt { pos: ChunkPos },
+    PacketAtExcept { pos: ChunkPos, except: Entity },
+    Sphere(Sphere),
 }
 
-impl Span {
+impl GetChunkPos for LocalPackets {
+    fn chunk_pos(&self) -> ChunkPos {
+        match *self {
+            Self::PacketAt { pos } | Self::PacketAtExcept { pos, .. } => pos,
+            Self::Sphere(area) => area.center.into(),
+        }
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        match *self {
+            Self::Sphere(area) => Some(area.chunk_bounds()),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) enum Delivery<'a, E, P> {
+    Event(E, &'a [u8]),
+    Packets(P, PacketBytes<'a>),
+}
+
+// Entity transitions precede movement packets. Chunk transitions and layer
+// despawns follow packets. The sort key also keeps unrelated spans separate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind<E, P, F = Option<PacketEncodeError>> {
+    BeforePackets(E),
+    Packets(P, F),
+    AfterPackets(E),
+}
+
+#[derive(Clone, Debug)]
+struct Message<E, P> {
+    kind: Kind<E, P>,
+    range: Range<u32>,
+}
+
+impl<E: Copy, P: Copy> Message<E, P> {
+    fn key(&self) -> Kind<E, P, ()> {
+        match self.kind {
+            Kind::BeforePackets(event) => Kind::BeforePackets(event),
+            Kind::Packets(target, _) => Kind::Packets(target, ()),
+            Kind::AfterPackets(event) => Kind::AfterPackets(event),
+        }
+    }
+
     fn merge(&mut self, next: &mut Self) {
         self.range.end = next.range.end;
-        if self.failure.is_none() {
-            self.failure = next.failure.take();
+        if let (Kind::Packets(_, first), Kind::Packets(_, later)) = (&mut self.kind, &mut next.kind)
+            && first.is_none()
+        {
+            *first = later.take();
+        }
+    }
+
+    fn delivery<'a>(&self, ready: &'a [u8]) -> Delivery<'a, E, P> {
+        let bytes = &ready[self.range.start as usize..self.range.end as usize];
+        match &self.kind {
+            Kind::BeforePackets(event) | Kind::AfterPackets(event) => {
+                Delivery::Event(*event, bytes)
+            }
+            Kind::Packets(target, failure) => {
+                Delivery::Packets(*target, failure.clone().map_or(Ok(bytes), Err))
+            }
+        }
+    }
+}
+
+impl<E: GetChunkPos> GetChunkPos for Message<E, LocalPackets> {
+    fn chunk_pos(&self) -> ChunkPos {
+        match &self.kind {
+            Kind::BeforePackets(event) | Kind::AfterPackets(event) => event.chunk_pos(),
+            Kind::Packets(target, _) => target.chunk_pos(),
+        }
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        match &self.kind {
+            Kind::BeforePackets(event) | Kind::AfterPackets(event) => event.recipient_bounds(),
+            Kind::Packets(target, _) => target.recipient_bounds(),
         }
     }
 }
@@ -44,10 +121,10 @@ impl Span {
 ///   examine. Consider the case of a message such as "send all clients in view
 ///   of this chunk position these packet bytes". If two of these messages have
 ///   the same chunk position, then they can just be combined together.
-pub struct Messages<G, L> {
-    global: Vec<(G, Span)>,
-    local: Vec<(L, Span)>,
-    bvh: ChunkBvh<MessagePair<L>>,
+pub(crate) struct Messages<G, L> {
+    global: Vec<Message<G, Option<Entity>>>,
+    local: Vec<Message<L, LocalPackets>>,
+    bvh: ChunkBvh<Message<L, LocalPackets>>,
     staging: BytesMut,
     ready: Vec<u8>,
     is_ready: bool,
@@ -55,40 +132,41 @@ pub struct Messages<G, L> {
 
 impl<G, L> Messages<G, L>
 where
-    G: Clone + Ord,
-    L: Clone + Ord + GetChunkPos,
+    G: Copy + Ord,
+    L: Copy + Ord + GetChunkPos,
 {
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub(crate) fn send_global(&mut self, msg: G, f: impl FnOnce(&mut BytesMut)) {
+    pub(super) fn send_global(&mut self, event: G) {
         debug_assert!(!self.is_ready);
-        let start = self.staging.len();
-        f(&mut self.staging);
-        push(
-            &mut self.global,
-            msg,
-            start as u32..self.staging.len() as u32,
-            None,
-        );
+        let start = self.staging.len() as u32;
+        push(&mut self.global, Kind::AfterPackets(event), start..start);
     }
 
-    pub(crate) fn send_local(&mut self, msg: L, f: impl FnOnce(&mut BytesMut)) {
+    pub(super) fn send_before_packets(&mut self, event: L, f: impl FnOnce(&mut BytesMut)) {
+        self.send_event(Kind::BeforePackets(event), f);
+    }
+
+    pub(super) fn send_after_packets(&mut self, event: L, f: impl FnOnce(&mut BytesMut)) {
+        self.send_event(Kind::AfterPackets(event), f);
+    }
+
+    fn send_event(&mut self, kind: Kind<L, LocalPackets>, f: impl FnOnce(&mut BytesMut)) {
         debug_assert!(!self.is_ready);
         let start = self.staging.len();
         f(&mut self.staging);
         push(
             &mut self.local,
-            msg,
+            kind,
             start as u32..self.staging.len() as u32,
-            None,
         );
     }
 
     pub(super) fn send_local_packets<R>(
         &mut self,
-        msg: L,
+        msg: LocalPackets,
         threshold: CompressionThreshold,
         f: impl FnOnce(&mut PacketWriter) -> R,
     ) -> R {
@@ -97,16 +175,15 @@ where
         let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
         push(
             &mut self.local,
-            msg,
+            Kind::Packets(msg, failure),
             start as u32..self.staging.len() as u32,
-            failure,
         );
         result
     }
 
     pub(super) fn send_global_packets<R>(
         &mut self,
-        msg: G,
+        msg: Option<Entity>,
         threshold: CompressionThreshold,
         f: impl FnOnce(&mut PacketWriter) -> R,
     ) -> R {
@@ -115,9 +192,8 @@ where
         let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
         push(
             &mut self.global,
-            msg,
+            Kind::Packets(msg, failure),
             start as u32..self.staging.len() as u32,
-            failure,
         );
         result
     }
@@ -131,23 +207,21 @@ where
 
         self.ready.reserve_exact(self.staging.len());
 
-        fn sort_and_merge<M: Clone + Ord>(
-            msgs: &mut Vec<(M, Span)>,
+        fn sort_and_merge<E: Copy + Ord, P: Copy + Ord>(
+            msgs: &mut Vec<Message<E, P>>,
             staging: &[u8],
             ready: &mut Vec<u8>,
         ) {
             // Sort must be stable.
-            msgs.sort_by_key(|(msg, _)| msg.clone());
-
-            for (_, span) in msgs.iter_mut() {
-                let range = &mut span.range;
+            msgs.sort_by_key(Message::key);
+            for msg in msgs.iter_mut() {
+                let range = &mut msg.range;
                 let start = ready.len();
                 ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
                 *range = start as u32..ready.len() as u32;
             }
-
-            msgs.dedup_by(|(right, next), (left, current)| {
-                if left != right {
+            msgs.dedup_by(|next, current| {
+                if current.key() != next.key() {
                     return false;
                 }
                 current.merge(next);
@@ -157,13 +231,7 @@ where
 
         sort_and_merge(&mut self.global, &self.staging, &mut self.ready);
         sort_and_merge(&mut self.local, &self.staging, &mut self.ready);
-
-        self.bvh.build(
-            self.local
-                .iter()
-                .cloned()
-                .map(|(msg, span)| MessagePair { msg, span }),
-        );
+        self.bvh.build(self.local.iter().cloned());
     }
 
     pub(crate) fn unready(&mut self) {
@@ -184,42 +252,35 @@ where
         self.ready.shrink_to_fit();
     }
 
-    fn bytes(&self, span: &Span) -> PacketBytes<'_> {
-        match &span.failure {
-            Some(err) => Err(err.clone()),
-            None => Ok(&self.ready[span.range.start as usize..span.range.end as usize]),
-        }
+    pub(crate) fn iter_global(&self) -> impl Iterator<Item = Delivery<'_, G, Option<Entity>>> + '_ {
+        debug_assert!(self.is_ready);
+        self.global.iter().map(|msg| msg.delivery(&self.ready))
     }
 
-    pub fn iter_global(&self) -> impl Iterator<Item = (G, PacketBytes<'_>)> + '_ {
+    pub(crate) fn query_local<'a, F: FnMut(Delivery<'a, L, LocalPackets>)>(
+        &'a self,
+        view: ChunkView,
+        mut f: F,
+    ) {
         debug_assert!(self.is_ready);
-        self.global
-            .iter()
-            .map(|(msg, span)| (msg.clone(), self.bytes(span)))
-    }
-
-    pub fn query_local<'a, F: FnMut(L, PacketBytes<'a>)>(&'a self, view: ChunkView, mut f: F) {
-        debug_assert!(self.is_ready);
-        self.bvh
-            .query(view, |pair| f(pair.msg.clone(), self.bytes(&pair.span)));
+        self.bvh.query(view, |msg| f(msg.delivery(&self.ready)));
     }
 }
 
-fn push<M: Eq>(
-    messages: &mut Vec<(M, Span)>,
-    msg: M,
+fn push<E: Copy + Eq, P: Copy + Eq>(
+    messages: &mut Vec<Message<E, P>>,
+    kind: Kind<E, P>,
     range: Range<u32>,
-    failure: Option<PacketEncodeError>,
 ) {
-    let mut span = Span { range, failure };
+    let mut msg = Message { kind, range };
     // Global and local messages share staging, so only merge adjacent bytes.
-    if let Some((prev, a)) = messages.last_mut()
-        && *prev == msg
-        && a.range.end == span.range.start
+    if let Some(prev) = messages.last_mut()
+        && prev.key() == msg.key()
+        && prev.range.end == msg.range.start
     {
-        a.merge(&mut span);
+        prev.merge(&mut msg);
     } else {
-        messages.push((msg, span));
+        messages.push(msg);
     }
 }
 
@@ -250,114 +311,85 @@ where
     }
 }
 
-#[derive(Debug)]
-struct MessagePair<M> {
-    msg: M,
-    span: Span,
-}
-
-impl<M: GetChunkPos> GetChunkPos for MessagePair<M> {
-    fn chunk_pos(&self) -> ChunkPos {
-        self.msg.chunk_pos()
-    }
-
-    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
-        self.msg.recipient_bounds()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-    struct DummyLocal;
-
-    impl GetChunkPos for DummyLocal {
-        fn chunk_pos(&self) -> ChunkPos {
-            unimplemented!()
-        }
-    }
+    use chunkedge_protocol::WritePacket;
 
     #[test]
     fn interleaved_messages_keep_separate_bytes() {
         let mut messages = Messages::<(), ChunkPos>::new();
         let pos = ChunkPos::new(-32, -55);
-        messages.send_global((), |b| b.extend_from_slice(&[1, 42]));
-        messages.send_local(pos, |b| b.extend_from_slice(&[0]));
-        messages.send_global((), |b| b.extend_from_slice(&[1, 43]));
-        messages.send_local(pos, |b| b.extend_from_slice(&[1]));
+        let threshold = CompressionThreshold::default();
+        for i in [0, 1] {
+            messages
+                .send_global_packets(None, threshold, |w| w.write_packet_batch(Ok(&[1, 42 + i])));
+            messages.send_after_packets(pos, |b| b.extend_from_slice(&[i]));
+        }
         messages.ready();
 
         let mut global = messages.iter_global();
-        assert_eq!(global.next().unwrap().1.unwrap(), &[1, 42, 1, 43]);
+        assert!(matches!(
+            global.next(),
+            Some(Delivery::Packets(None, Ok([1, 42, 1, 43])))
+        ));
         assert!(global.next().is_none());
         let mut local = Vec::new();
-        messages.query_local(ChunkView::new(pos, 2), |_, range| {
-            local.extend_from_slice(range.unwrap());
+        messages.query_local(ChunkView::new(pos, 2), |msg| {
+            let Delivery::Event(_, bytes) = msg else {
+                panic!()
+            };
+            local.extend_from_slice(bytes);
         });
         assert_eq!(local, [0, 1]);
     }
 
     #[test]
-    fn failed_spans_survive_sorting_and_merging_for_one_tick() {
-        use chunkedge_protocol::WritePacket;
-
-        let mut messages = Messages::<u8, ChunkPos>::new();
+    fn failed_packets_survive_merging_without_affecting_events() {
+        let mut messages = Messages::<(), ChunkPos>::new();
         let pos = ChunkPos::new(0, 0);
         let fail = |writer: &mut PacketWriter| {
             writer.write_packet_batch(Err(anyhow::anyhow!("failed packet").into()));
         };
         let threshold = CompressionThreshold::default();
-        messages.send_global(0, |b| b.extend_from_slice(&[1]));
-        messages.send_global(1, |b| b.extend_from_slice(&[2]));
-        messages.send_global_packets(0, threshold, fail);
-        messages.send_local_packets(pos, threshold, fail);
-        messages.send_local(pos, |b| b.extend_from_slice(&[3]));
+        messages.send_global_packets(None, threshold, |w| w.write_packet_batch(Ok(&[1])));
+        messages.send_global_packets(Some(Entity::PLACEHOLDER), threshold, |w| {
+            w.write_packet_batch(Ok(&[2]))
+        });
+        messages.send_global_packets(None, threshold, fail);
+        messages.send_local_packets(LocalPackets::PacketAt { pos }, threshold, fail);
+        messages.send_before_packets(pos, |b| b.extend_from_slice(&[3]));
+        messages.send_local_packets(LocalPackets::PacketAt { pos }, threshold, |w| {
+            w.write_packet_batch(Ok(&[4]))
+        });
         messages.ready();
 
         {
             let mut packets = messages.iter_global();
-            assert!(packets.next().unwrap().1.is_err());
-            assert_eq!(packets.next().unwrap().1.unwrap(), &[2]);
+            assert!(matches!(
+                packets.next(),
+                Some(Delivery::Packets(None, Err(_)))
+            ));
+            assert!(matches!(
+                packets.next(),
+                Some(Delivery::Packets(Some(_), Ok([2])))
+            ));
             assert!(packets.next().is_none())
         };
-        let mut failures = 0;
-        messages.query_local(ChunkView::new(pos, 2), |_, payload| {
-            assert!(payload.is_err());
-            failures += 1;
+        let mut seen = Vec::new();
+        messages.query_local(ChunkView::new(pos, 2), |msg| match msg {
+            Delivery::Event(_, [3]) => seen.push("event"),
+            Delivery::Packets(_, Err(_)) => seen.push("failure"),
+            _ => panic!(),
         });
-        assert_eq!(failures, 1);
+        assert_eq!(seen, ["event", "failure"]);
 
         messages.unready();
-        messages.send_global(0, |b| b.extend_from_slice(&[4]));
+        messages.send_global_packets(None, threshold, |w| w.write_packet_batch(Ok(&[4])));
         messages.ready();
-        assert_eq!(messages.iter_global().next().unwrap().1.unwrap(), &[4]);
-    }
-
-    #[test]
-    fn send_global_message() {
-        #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-        enum TestMsg {
-            Foo,
-            Bar,
-        }
-
-        let mut messages = Messages::<TestMsg, DummyLocal>::new();
-
-        messages.send_global(TestMsg::Foo, |b| b.extend_from_slice(&[1, 2, 3]));
-        messages.send_global(TestMsg::Bar, |b| b.extend_from_slice(&[4, 5, 6]));
-        messages.send_global(TestMsg::Foo, |b| b.extend_from_slice(&[7, 8, 9]));
-
-        messages.ready();
-
-        for (msg, range) in messages.iter_global() {
-            match msg {
-                TestMsg::Foo => assert_eq!(range.unwrap(), &[1, 2, 3, 7, 8, 9]),
-                TestMsg::Bar => assert_eq!(range.unwrap(), &[4, 5, 6]),
-            }
-        }
-
-        messages.unready();
+        assert!(matches!(
+            messages.iter_global().next(),
+            Some(Delivery::Packets(None, Ok([4])))
+        ));
     }
 }

@@ -26,7 +26,7 @@ use super::chunk::{
 };
 use super::paletted_container::PalettedContainer;
 use super::unloaded::{self, UnloadedChunk};
-use super::{ChunkLayerInfo, ChunkLayerMessages, LocalMsg};
+use super::{ChunkLayerInfo, ChunkLayerMessages, LocalMsg, LocalPackets};
 
 #[derive(Debug)]
 pub struct LoadedChunk {
@@ -270,7 +270,7 @@ impl LoadedChunk {
                     let global_z = pos.z * 16 + i32::from(entry.off_z());
 
                     messages.send_local_packets(
-                        LocalMsg::PacketAt { pos },
+                        LocalPackets::PacketAt { pos },
                         info.threshold,
                         |writer| {
                             writer.write_packet(&BlockUpdateS2c {
@@ -288,7 +288,7 @@ impl LoadedChunk {
                     };
 
                     messages.send_local_packets(
-                        LocalMsg::PacketAt { pos },
+                        LocalPackets::PacketAt { pos },
                         info.threshold,
                         |writer| {
                             writer.write_packet(&SectionBlocksUpdateS2c {
@@ -325,7 +325,7 @@ impl LoadedChunk {
             let global_y = info.min_y + y as i32;
             let global_z = pos.z * 16 + z as i32;
 
-            messages.send_local_packets(LocalMsg::PacketAt { pos }, info.threshold, |writer| {
+            messages.send_local_packets(LocalPackets::PacketAt { pos }, info.threshold, |writer| {
                 writer.write_packet(&BlockEntityDataS2c {
                     location: BlockPos::new(global_x, global_y, global_z),
                     kind,
@@ -340,7 +340,7 @@ impl LoadedChunk {
         if self.changed_biomes {
             self.changed_biomes = false;
 
-            messages.send_local(LocalMsg::ChangeBiome { pos }, |buf| {
+            messages.send_after_packets(LocalMsg::ChangeBiome { pos }, |buf| {
                 for sect in &self.sections {
                     sect.biomes
                         .encode_mc_format(bytes::BufMut::writer(&mut *buf))

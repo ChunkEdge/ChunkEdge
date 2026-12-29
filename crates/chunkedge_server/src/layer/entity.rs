@@ -11,7 +11,7 @@ use chunkedge_server_common::{Despawned, Server};
 use rustc_hash::FxHashMap;
 
 use super::bvh::GetChunkPos;
-use super::message::Messages;
+use super::message::{LocalPackets, Messages};
 use super::{Layer, Sphere, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 use crate::client::Client;
 
@@ -27,12 +27,6 @@ type EntityLayerMessages = Messages<GlobalMsg, LocalMsg>;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum GlobalMsg {
-    /// Send packet data to all clients viewing the layer. Message data is
-    /// serialized packet data.
-    Packet,
-    /// Send packet data to all clients viewing layer, except the client
-    /// identified by `except`.
-    PacketExcept { except: Entity },
     /// This layer was despawned and should be removed from the set of visible
     /// entity layers. Message data is empty.
     DespawnLayer,
@@ -53,34 +47,15 @@ pub(crate) enum LocalMsg {
     /// Spawn entities if the client is not in view of `src_pos`. Message data
     /// is the serialized form of [`Entity`].
     SpawnEntityTransition { pos: ChunkPos, src_pos: ChunkPos },
-    /// Send packet data to all clients viewing the layer in view of `pos`.
-    /// Message data is serialized packet data.
-    PacketAt { pos: ChunkPos },
-    /// Send packet data to all clients viewing the layer in view of `pos`,
-    /// except the client identified by `except`. Message data is serialized
-    /// packet data.
-    PacketAtExcept { pos: ChunkPos, except: Entity },
-    /// Send packet data to all clients in a sphere.
-    Sphere(Sphere),
 }
 
 impl GetChunkPos for LocalMsg {
     fn chunk_pos(&self) -> ChunkPos {
         match *self {
-            LocalMsg::PacketAt { pos } => pos,
-            LocalMsg::PacketAtExcept { pos, .. } => pos,
-            LocalMsg::Sphere(area) => area.center.into(),
             LocalMsg::SpawnEntity { pos, .. } => pos,
             LocalMsg::SpawnEntityTransition { pos, .. } => pos,
             LocalMsg::DespawnEntity { pos, .. } => pos,
             LocalMsg::DespawnEntityTransition { pos, .. } => pos,
-        }
-    }
-
-    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
-        match *self {
-            Self::Sphere(area) => Some(area.chunk_bounds()),
-            _ => None,
         }
     }
 }
@@ -252,7 +227,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = old_layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    old_layer.messages.send_local(
+                    old_layer.messages.send_before_packets(
                         LocalMsg::DespawnEntity {
                             pos: old_chunk_pos,
                             dest_layer: Entity::PLACEHOLDER,
@@ -275,7 +250,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = old_layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    old_layer.messages.send_local(
+                    old_layer.messages.send_before_packets(
                         LocalMsg::DespawnEntity {
                             pos: old_chunk_pos,
                             dest_layer: layer_id.0,
@@ -292,7 +267,7 @@ fn change_entity_positions(
             if let Ok(mut layer) = layers.get_mut(layer_id.0)
                 && layer.entities.entry(chunk_pos).or_default().insert(entity)
             {
-                layer.messages.send_local(
+                layer.messages.send_before_packets(
                     LocalMsg::SpawnEntity {
                         pos: chunk_pos,
                         src_layer: old_layer_id.get(),
@@ -308,7 +283,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    layer.messages.send_local(
+                    layer.messages.send_before_packets(
                         LocalMsg::DespawnEntityTransition {
                             pos: old_chunk_pos,
                             dest_pos: chunk_pos,
@@ -318,7 +293,7 @@ fn change_entity_positions(
                 }
 
                 if layer.entities.entry(chunk_pos).or_default().insert(entity) {
-                    layer.messages.send_local(
+                    layer.messages.send_before_packets(
                         LocalMsg::SpawnEntityTransition {
                             pos: chunk_pos,
                             src_pos: old_chunk_pos,
@@ -347,12 +322,12 @@ fn send_entity_update_messages(
                     // client, then we need to be careful to exclude the client itself from
                     // receiving the update packets.
                     let msg = if is_client {
-                        LocalMsg::PacketAtExcept {
+                        LocalPackets::PacketAtExcept {
                             pos: chunk_pos,
                             except: entity,
                         }
                     } else {
-                        LocalMsg::PacketAt { pos: chunk_pos }
+                        LocalPackets::PacketAt { pos: chunk_pos }
                     };
 
                     layer
@@ -373,7 +348,7 @@ fn send_entity_update_messages(
 
 fn send_layer_despawn_messages(mut layers: Query<&mut EntityLayer, With<Despawned>>) {
     for mut layer in &mut layers {
-        layer.messages.send_global(GlobalMsg::DespawnLayer, |_| {});
+        layer.messages.send_global(GlobalMsg::DespawnLayer);
     }
 }
 

@@ -27,7 +27,7 @@ use rustc_hash::FxHashMap;
 pub use unloaded::UnloadedChunk;
 
 use super::bvh::GetChunkPos;
-use super::message::Messages;
+use super::message::{LocalPackets, Messages};
 use super::{Layer, Sphere, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 
 /// A [`Component`] containing the [chunks](LoadedChunk) and [dimension
@@ -62,58 +62,26 @@ impl fmt::Debug for ChunkLayerInfo {
     }
 }
 
-type ChunkLayerMessages = Messages<GlobalMsg, LocalMsg>;
-
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) enum GlobalMsg {
-    /// Send packet data to all clients viewing the layer.
-    Packet,
-    /// Send packet data to all clients viewing the layer, except the client
-    /// identified by `except`.
-    PacketExcept { except: Entity },
-}
+type ChunkLayerMessages = Messages<std::convert::Infallible, LocalMsg>;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum LocalMsg {
-    /// Send packet data to all clients viewing the layer in view of `pos`.
-    PacketAt {
-        pos: ChunkPos,
-    },
-    PacketAtExcept {
-        pos: ChunkPos,
-        except: Entity,
-    },
-    Sphere(Sphere),
     /// Instruct clients to load or unload the chunk at `pos`. Loading and
     /// unloading are combined into a single message so that load/unload order
     /// is not lost when messages are sorted.
     ///
     /// Message content is a single byte indicating load (1) or unload (0).
-    ChangeChunkState {
-        pos: ChunkPos,
-    },
+    ChangeChunkState { pos: ChunkPos },
     /// Message content is the data for a single biome in the "change biomes"
     /// packet.
-    ChangeBiome {
-        pos: ChunkPos,
-    },
+    ChangeBiome { pos: ChunkPos },
 }
 
 impl GetChunkPos for LocalMsg {
     fn chunk_pos(&self) -> ChunkPos {
         match *self {
-            LocalMsg::PacketAt { pos } => pos,
-            LocalMsg::PacketAtExcept { pos, .. } => pos,
-            LocalMsg::Sphere(area) => area.center.into(),
             LocalMsg::ChangeBiome { pos } => pos,
             LocalMsg::ChangeChunkState { pos } => pos,
-        }
-    }
-
-    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
-        match *self {
-            Self::Sphere(area) => Some(area.chunk_bounds()),
-            _ => None,
         }
     }
 }
@@ -223,7 +191,7 @@ impl ChunkLayer {
         self.chunks.retain(|pos, chunk| {
             if !f(*pos, chunk) {
                 self.messages
-                    .send_local(LocalMsg::ChangeChunkState { pos: *pos }, |b| {
+                    .send_after_packets(LocalMsg::ChangeChunkState { pos: *pos }, |b| {
                         b.extend_from_slice(&[Self::UNLOAD])
                     });
 
@@ -569,7 +537,7 @@ impl<'a> OccupiedChunkEntry<'a> {
     }
 
     pub fn insert(&mut self, chunk: UnloadedChunk) -> UnloadedChunk {
-        self.messages.send_local(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
@@ -588,7 +556,7 @@ impl<'a> OccupiedChunkEntry<'a> {
     }
 
     pub fn remove(self) -> UnloadedChunk {
-        self.messages.send_local(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
@@ -602,7 +570,7 @@ impl<'a> OccupiedChunkEntry<'a> {
         let pos = *self.entry.key();
         let chunk = self.entry.get_mut().remove();
 
-        self.messages.send_local(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
@@ -625,7 +593,7 @@ impl<'a> VacantChunkEntry<'a> {
         let mut loaded = LoadedChunk::new(self.info.height, self.info.biome_registry_len);
         loaded.insert(chunk);
 
-        self.messages.send_local(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },

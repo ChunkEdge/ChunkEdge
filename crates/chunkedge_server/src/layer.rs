@@ -19,17 +19,17 @@ macro_rules! layer_writer {
 // Chunk and entity layers use the same six audience filters.
 macro_rules! impl_layer_writers {
     ($layer:ident, $($threshold:ident).+) => {
-        layer_writer!($layer, w, w, w.$($threshold).+, send_global_packets, GlobalMsg::Packet);
+        layer_writer!($layer, w, w, w.$($threshold).+, send_global_packets, None);
         layer_writer!(ExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_global_packets,
-            GlobalMsg::PacketExcept { except: w.except });
+            Some(w.except));
         layer_writer!(ViewWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::PacketAt { pos: w.pos });
+            LocalPackets::PacketAt { pos: w.pos });
         layer_writer!(ViewExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::PacketAtExcept { pos: w.pos, except: w.except });
+            LocalPackets::PacketAtExcept { pos: w.pos, except: w.except });
         layer_writer!(RadiusWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::Sphere(Sphere { center: w.center, radius: w.radius, except: None }));
+            LocalPackets::Sphere(Sphere { center: w.center, radius: w.radius, except: None }));
         layer_writer!(RadiusExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::Sphere(Sphere { center: w.center, radius: w.radius, except: Some(w.except) }));
+            LocalPackets::Sphere(Sphere { center: w.center, radius: w.radius, except: Some(w.except) }));
     };
 }
 

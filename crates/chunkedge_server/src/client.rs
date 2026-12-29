@@ -702,6 +702,10 @@ fn handle_layer_messages(
     entity_layers: Query<&EntityLayer>,
     entities: Query<(EntityInitQuery, &OldPosition)>,
 ) {
+    use crate::layer::message::Delivery::{Event, Packets};
+    use crate::layer::message::LocalPackets;
+    use crate::layer::{chunk, entity};
+
     clients.par_iter_mut().for_each(
         |(
             self_entity,
@@ -720,45 +724,37 @@ fn handle_layer_messages(
             if let Ok(chunk_layer) = chunk_layers.get(old_visible_chunk_layer.get()) {
                 let messages = chunk_layer.messages();
 
-                // Global messages
-                for (msg, payload) in messages.iter_global() {
-                    match msg {
-                        crate::layer::chunk::GlobalMsg::Packet => {
-                            client.write_packet_batch(payload);
-                        }
-                        crate::layer::chunk::GlobalMsg::PacketExcept { except } => {
-                            if self_entity != except {
-                                client.write_packet_batch(payload);
-                            }
-                        }
+                for Packets(except, payload) in messages.iter_global() {
+                    if except != Some(self_entity) {
+                        client.write_packet_batch(payload);
                     }
                 }
 
                 let mut chunk_biome_buf = vec![];
 
                 // Local messages
-                messages.query_local(old_view, |msg, payload| match msg {
-                    crate::layer::chunk::LocalMsg::PacketAt { .. } => {
+                messages.query_local(old_view, |msg| match msg {
+                    Packets(LocalPackets::PacketAt { .. }, payload) => {
                         client.write_packet_batch(payload);
                     }
-                    crate::layer::chunk::LocalMsg::PacketAtExcept { except, .. } => {
+                    Packets(LocalPackets::PacketAtExcept { except, .. }, payload) => {
                         if self_entity != except {
                             client.write_packet_batch(payload);
                         }
                     }
-                    crate::layer::chunk::LocalMsg::Sphere(area) => {
+                    Packets(LocalPackets::Sphere(area), payload) => {
                         if area.includes(self_entity, block_pos) {
                             client.write_packet_batch(payload);
                         }
                     }
-                    crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
+                    Event(chunk::LocalMsg::ChangeBiome { pos }, payload) => {
                         chunk_biome_buf.push(ChunkBiome {
                             pos,
-                            data: payload.expect("raw biome data").into(),
+                            data: payload.into(),
                         });
                     }
-                    crate::layer::chunk::LocalMsg::ChangeChunkState { pos } => {
-                        match payload.expect("raw chunk state changes") {
+                    Event(chunk::LocalMsg::ChangeChunkState { pos }, payload) => {
+                        match payload {
                             [ChunkLayer::LOAD, .., ChunkLayer::UNLOAD] => {
                                 // Chunk is being loaded and unloaded on the
                                 // same tick, so there's no need to do anything.
@@ -794,18 +790,14 @@ fn handle_layer_messages(
                 if let Ok(layer) = entity_layers.get(layer_id) {
                     let messages = layer.messages();
 
-                    // Global messages
-                    for (msg, payload) in messages.iter_global() {
+                    for msg in messages.iter_global() {
                         match msg {
-                            crate::layer::entity::GlobalMsg::Packet => {
-                                client.write_packet_batch(payload);
-                            }
-                            crate::layer::entity::GlobalMsg::PacketExcept { except } => {
-                                if self_entity != except {
+                            Packets(except, payload) => {
+                                if except != Some(self_entity) {
                                     client.write_packet_batch(payload);
                                 }
                             }
-                            crate::layer::entity::GlobalMsg::DespawnLayer => {
+                            Event(entity::GlobalMsg::DespawnLayer, _) => {
                                 // Remove this entity layer. The changes to the visible entity layer
                                 // set will be detected by the `update_view_and_layers` system and
                                 // despawning of entities will happen there.
@@ -815,10 +807,10 @@ fn handle_layer_messages(
                     }
 
                     // Local messages
-                    messages.query_local(old_view, |msg, payload| match msg {
-                        crate::layer::entity::LocalMsg::DespawnEntity { dest_layer, .. } => {
+                    messages.query_local(old_view, |msg| match msg {
+                        Event(entity::LocalMsg::DespawnEntity { dest_layer, .. }, payload) => {
                             if !old_visible_entity_layers.0.contains(&dest_layer) {
-                                let mut bytes = payload.expect("raw entity IDs");
+                                let mut bytes = payload;
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -827,12 +819,12 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::DespawnEntityTransition {
-                            dest_pos,
-                            ..
-                        } => {
+                        Event(
+                            entity::LocalMsg::DespawnEntityTransition { dest_pos, .. },
+                            payload,
+                        ) => {
                             if !old_view.contains(dest_pos) {
-                                let mut bytes = payload.expect("raw entity IDs");
+                                let mut bytes = payload;
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -841,9 +833,9 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::SpawnEntity { src_layer, .. } => {
+                        Event(entity::LocalMsg::SpawnEntity { src_layer, .. }, payload) => {
                             if !old_visible_entity_layers.0.contains(&src_layer) {
-                                let mut bytes = payload.expect("raw entity IDs");
+                                let mut bytes = payload;
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -861,11 +853,9 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::SpawnEntityTransition {
-                            src_pos, ..
-                        } => {
+                        Event(entity::LocalMsg::SpawnEntityTransition { src_pos, .. }, payload) => {
                             if !old_view.contains(src_pos) {
-                                let mut bytes = payload.expect("raw entity IDs");
+                                let mut bytes = payload;
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -883,15 +873,15 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::PacketAt { .. } => {
+                        Packets(LocalPackets::PacketAt { .. }, payload) => {
                             client.write_packet_batch(payload);
                         }
-                        crate::layer::entity::LocalMsg::PacketAtExcept { except, .. } => {
+                        Packets(LocalPackets::PacketAtExcept { except, .. }, payload) => {
                             if self_entity != except {
                                 client.write_packet_batch(payload);
                             }
                         }
-                        crate::layer::entity::LocalMsg::Sphere(area) => {
+                        Packets(LocalPackets::Sphere(area), payload) => {
                             if area.includes(self_entity, block_pos) {
                                 client.write_packet_batch(payload);
                             }

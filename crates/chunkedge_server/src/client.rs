@@ -705,8 +705,10 @@ fn handle_layer_messages(
     use crate::layer::message::Delivery::{Event, Packets};
     use crate::layer::{chunk, entity};
 
-    clients.par_iter_mut().for_each(
-        |(
+    clients.par_iter_mut().for_each_init(
+        Vec::new,
+        |indices,
+         (
             self_entity,
             self_entity_id,
             mut client,
@@ -732,7 +734,7 @@ fn handle_layer_messages(
                 let mut chunk_biome_buf = vec![];
 
                 // Local messages
-                messages.query_local(old_view, |msg| match msg {
+                messages.query_local(old_view, indices, |msg| match msg {
                     Packets(area, payload) => {
                         if area.includes(self_entity, block_pos) {
                             client.write_packet_batch(payload);
@@ -798,7 +800,7 @@ fn handle_layer_messages(
                     }
 
                     // Local messages
-                    messages.query_local(old_view, |msg| match msg {
+                    messages.query_local(old_view, indices, |msg| match msg {
                         Event(entity::LocalMsg::DespawnEntity { dest_layer, .. }, payload) => {
                             if !old_visible_entity_layers.0.contains(&dest_layer) {
                                 let mut bytes = payload;

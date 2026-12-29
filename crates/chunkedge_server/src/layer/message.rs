@@ -96,47 +96,45 @@ impl<E: Copy, P: Copy> Message<E, P> {
     }
 }
 
-impl<E: GetChunkPos> GetChunkPos for Message<E, LocalPackets> {
-    fn chunk_pos(&self) -> ChunkPos {
-        match &self.kind {
-            Kind::BeforePackets(event) | Kind::AfterPackets(event) => event.chunk_pos(),
-            Kind::Packets(target, _) => target.chunk_pos(),
-        }
-    }
+/// The BVH can rearrange these entries freely. Each index refers to a message
+/// in delivery order, independent of the tree's traversal order.
+struct LocalEntry {
+    index: usize,
+    pos: ChunkPos,
+    bounds: Option<(ChunkPos, ChunkPos)>,
+}
 
-    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
-        match &self.kind {
-            Kind::BeforePackets(event) | Kind::AfterPackets(event) => event.recipient_bounds(),
-            Kind::Packets(target, _) => target.recipient_bounds(),
+impl LocalEntry {
+    fn new(index: usize, target: &impl GetChunkPos) -> Self {
+        Self {
+            index,
+            pos: target.chunk_pos(),
+            bounds: target.recipient_bounds(),
         }
     }
 }
 
-/// A message buffer of global messages (`G`) and local messages (`L`) meant for
-/// consumption by clients. Local messages are those that have some spatial
-/// component to them and implement the [`GetChunkPos`] trait. Local messages
-/// are placed in a bounding volume hierarchy for fast queries via
-/// [`Self::query_local`]. Global messages do not necessarily have a spatial
-/// component and all globals will be visited when using [`Self::iter_global`].
+impl GetChunkPos for LocalEntry {
+    fn chunk_pos(&self) -> ChunkPos {
+        self.pos
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        self.bounds
+    }
+}
+
+/// Buffers global and local messages for one tick. Each message refers to a
+/// span of staged bytes. Before delivery, [`Self::ready`] puts the messages in
+/// order and combines spans with the same key so clients process them once.
+/// If a packet fails to encode, all recipients of its span receive the error.
 ///
-/// Every message is associated with an arbitrary span of bytes. The meaning of
-/// the bytes is whatever the message needs it to be. If any packet in a span
-/// fails to encode, the merged message carries the failure to every recipient.
-///
-/// At the end of the tick and before clients have access to the buffer, all
-/// messages are sorted and then deduplicated by concatenating byte spans
-/// together. This is done for a couple of reasons:
-/// - Messages may rely on sorted message order for correctness, like in the
-///   case of entity spawn & despawn messages. Sorting also makes deduplication
-///   easy.
-/// - Deduplication reduces the total number of messages that all clients must
-///   examine. Consider the case of a message such as "send all clients in view
-///   of this chunk position these packet bytes". If two of these messages have
-///   the same chunk position, then they can just be combined together.
+/// Global messages go to every viewer of the layer. [`Self::query_local`]
+/// selects local messages using the spatial index and visits them in order.
 pub(crate) struct Messages<G, L> {
     global: Vec<Message<G, Option<Entity>>>,
     local: Vec<Message<L, LocalPackets>>,
-    bvh: ChunkBvh<Message<L, LocalPackets>>,
+    bvh: ChunkBvh<LocalEntry>,
     staging: BytesMut,
     ready: Vec<u8>,
     is_ready: bool,
@@ -238,7 +236,17 @@ where
 
         sort_and_merge(&mut self.global, &self.staging, &mut self.ready);
         sort_and_merge(&mut self.local, &self.staging, &mut self.ready);
-        self.bvh.build(self.local.iter().cloned());
+        self.bvh.build(
+            self.local
+                .iter()
+                .enumerate()
+                .map(|(index, msg)| match &msg.kind {
+                    Kind::BeforePackets(event) | Kind::AfterPackets(event) => {
+                        LocalEntry::new(index, event)
+                    }
+                    Kind::Packets(target, _) => LocalEntry::new(index, target),
+                }),
+        );
     }
 
     pub(crate) fn unready(&mut self) {
@@ -267,10 +275,16 @@ where
     pub(crate) fn query_local<'a, F: FnMut(Delivery<'a, L, LocalPackets>)>(
         &'a self,
         view: ChunkView,
+        indices: &mut Vec<usize>,
         mut f: F,
     ) {
         debug_assert!(self.is_ready);
-        self.bvh.query(view, |msg| f(msg.delivery(&self.ready)));
+        indices.clear();
+        self.bvh.query(view, |entry| indices.push(entry.index));
+        indices.sort_unstable();
+        for &index in indices.iter() {
+            f(self.local[index].delivery(&self.ready));
+        }
     }
 }
 
@@ -324,6 +338,46 @@ mod tests {
     use chunkedge_protocol::WritePacket;
 
     #[test]
+    fn local_delivery_order_is_independent_of_chunk_position() {
+        let mut messages = Messages::<(), ChunkPos>::new();
+        let west = ChunkPos::new(-12, 0);
+        let east = ChunkPos::new(12, 0);
+        for pos in [east, west] {
+            messages.send_after_packets(pos, |b| b.extend_from_slice(b"after"));
+            messages.send_packets(
+                CompressionThreshold::default(),
+                Recipients::View(pos),
+                None,
+                |w| w.write_packet_bytes(&[1, 42]),
+            );
+            messages.send_before_packets(pos, |b| b.extend_from_slice(b"before"));
+        }
+        messages.ready();
+
+        let mut seen = Vec::new();
+        let view = ChunkView::new(ChunkPos::default(), 16);
+        messages.query_local(view, &mut Vec::new(), |msg| match msg {
+            Delivery::Event(pos, b"before") => seen.push(("before", pos)),
+            Delivery::Packets(LocalPackets::View { pos, .. }, Ok([1, 42])) => {
+                seen.push(("packet", pos))
+            }
+            Delivery::Event(pos, b"after") => seen.push(("after", pos)),
+            _ => panic!(),
+        });
+        assert_eq!(
+            seen,
+            [
+                ("before", west),
+                ("before", east),
+                ("packet", west),
+                ("packet", east),
+                ("after", west),
+                ("after", east),
+            ]
+        );
+    }
+
+    #[test]
     fn interleaved_messages_keep_separate_bytes() {
         let mut messages = Messages::<(), ChunkPos>::new();
         let pos = ChunkPos::new(-32, -55);
@@ -343,7 +397,7 @@ mod tests {
         ));
         assert!(global.next().is_none());
         let mut local = Vec::new();
-        messages.query_local(ChunkView::new(pos, 2), |msg| {
+        messages.query_local(ChunkView::new(pos, 2), &mut Vec::new(), |msg| {
             let Delivery::Event(_, bytes) = msg else {
                 panic!()
             };
@@ -390,7 +444,7 @@ mod tests {
             assert!(packets.next().is_none())
         };
         let mut seen = Vec::new();
-        messages.query_local(ChunkView::new(pos, 2), |msg| match msg {
+        messages.query_local(ChunkView::new(pos, 2), &mut Vec::new(), |msg| match msg {
             Delivery::Event(_, [3]) => seen.push("event"),
             Delivery::Packets(_, Err(_)) => seen.push("failure"),
             _ => panic!(),

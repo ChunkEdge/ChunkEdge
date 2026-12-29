@@ -177,6 +177,8 @@ impl<T: GetChunkPos, const MAX_SURFACE_AREA: i32> ChunkBvh<T, MAX_SURFACE_AREA> 
         });
     }
 
+    /// Visits matching values in unspecified order. Building the tree can
+    /// rearrange even values at the same chunk position.
     pub fn query<F: FnMut(&T)>(&self, view: ChunkView, mut f: F) {
         if let Some(root) = self.nodes.last() {
             let (min, max) = view.bounding_box();

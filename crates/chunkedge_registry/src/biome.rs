@@ -21,7 +21,7 @@ use crate::RegistryIdx;
 use crate::codec::{RegistryValue, StartupCodec};
 
 /// Edit these entries during [`crate::RegistrySetup`].
-pub type StartupBiomes = crate::Registry<BiomeId, Biome>;
+pub type StartupBiomes = crate::StartupRegistry<BiomeId, Biome>;
 
 pub(super) fn load(codec: &mut StartupCodec) -> StartupBiomes {
     let mut reg = StartupBiomes::default();
@@ -38,7 +38,7 @@ pub(super) fn load(codec: &mut StartupCodec) -> StartupBiomes {
 #[derive(Resource, Debug)]
 #[component(immutable)]
 pub struct BiomeRegistry {
-    reg: StartupBiomes,
+    reg: crate::Registry<BiomeId, Biome>,
 }
 
 impl BiomeRegistry {
@@ -54,7 +54,7 @@ impl BiomeRegistry {
 
         let entries = reg
             .iter()
-            .map(|(_, name, biome)| RegistryValue {
+            .map(|(name, biome)| RegistryValue {
                 name: name.into(),
                 element: biome
                     .serialize(CompoundSerializer)
@@ -63,7 +63,9 @@ impl BiomeRegistry {
             })
             .collect();
         codec.insert_typed(Self::KEY, entries);
-        Self { reg }
+        Self {
+            reg: crate::Registry(reg),
+        }
     }
 }
 

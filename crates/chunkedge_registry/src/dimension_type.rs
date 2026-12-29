@@ -20,7 +20,7 @@ use crate::RegistryIdx;
 use crate::codec::{RegistryValue, StartupCodec};
 
 /// Edit these entries during [`crate::RegistrySetup`].
-pub type StartupDimensionTypes = crate::Registry<DimensionTypeId, DimensionType>;
+pub type StartupDimensionTypes = crate::StartupRegistry<DimensionTypeId, DimensionType>;
 
 pub(super) fn load(codec: &mut StartupCodec) -> StartupDimensionTypes {
     let mut reg = StartupDimensionTypes::default();
@@ -37,7 +37,7 @@ pub(super) fn load(codec: &mut StartupCodec) -> StartupDimensionTypes {
 #[derive(Resource, Debug)]
 #[component(immutable)]
 pub struct DimensionTypeRegistry {
-    reg: StartupDimensionTypes,
+    reg: crate::Registry<DimensionTypeId, DimensionType>,
 }
 
 impl DimensionTypeRegistry {
@@ -45,7 +45,7 @@ impl DimensionTypeRegistry {
     pub(super) fn finalize(reg: StartupDimensionTypes, codec: &mut StartupCodec) -> Self {
         let entries = reg
             .iter()
-            .map(|(_, name, dim)| RegistryValue {
+            .map(|(name, dim)| RegistryValue {
                 name: name.into(),
                 element: dim
                     .serialize(CompoundSerializer)
@@ -54,7 +54,9 @@ impl DimensionTypeRegistry {
             })
             .collect();
         codec.insert_typed(Self::KEY, entries);
-        Self { reg }
+        Self {
+            reg: crate::Registry(reg),
+        }
     }
 }
 

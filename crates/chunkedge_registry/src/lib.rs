@@ -67,34 +67,36 @@ fn finalize(world: &mut World) {
     world.insert_resource(tags);
 }
 
+/// Entries that can be edited by name during [`RegistrySetup`]. Numeric IDs
+/// become available through the finalized registry in [`Startup`].
 #[derive(Resource, Clone, Debug)]
-pub struct Registry<I, V> {
+pub struct StartupRegistry<I, V> {
     items: IndexMap<Ident<String>, V>,
     _marker: PhantomData<I>,
 }
 
-impl<I: RegistryIdx, V> Registry<I, V> {
-    pub fn new() -> Self {
+impl<I, V> Default for StartupRegistry<I, V> {
+    fn default() -> Self {
         Self {
             items: IndexMap::new(),
             _marker: PhantomData,
         }
     }
+}
 
-    pub fn insert<N: Into<Ident<String>>>(&mut self, name: N, item: V) -> Option<I> {
+impl<I: RegistryIdx, V> StartupRegistry<I, V> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the inserted value, or `None` if the name is taken or the registry is full.
+    pub fn insert<N: Into<Ident<String>>>(&mut self, name: N, item: V) -> Option<&mut V> {
         if self.items.len() >= I::MAX {
-            // Too many items in the registry.
             return None;
         }
-
-        let len = self.items.len();
-
         match self.items.entry(name.into()) {
             Entry::Occupied(_) => None,
-            Entry::Vacant(ve) => {
-                ve.insert(item);
-                Some(I::from_index(len))
-            }
+            Entry::Vacant(entry) => Some(entry.insert(item)),
         }
     }
 
@@ -120,50 +122,24 @@ impl<I: RegistryIdx, V> Registry<I, V> {
         self.items.get_mut(name.as_str())
     }
 
-    pub fn index_of(&self, name: Ident<&str>) -> Option<I> {
-        self.items.get_index_of(name.as_str()).map(I::from_index)
-    }
-
     pub fn iter(
         &self,
-    ) -> impl DoubleEndedIterator<Item = (I, Ident<&str>, &V)> + ExactSizeIterator + '_ {
+    ) -> impl DoubleEndedIterator<Item = (Ident<&str>, &V)> + ExactSizeIterator + '_ {
         self.items
             .iter()
-            .enumerate()
-            .map(|(i, (k, v))| (I::from_index(i), k.as_str_ident(), v))
+            .map(|(name, value)| (name.as_str_ident(), value))
     }
 
     pub fn iter_mut(
         &mut self,
-    ) -> impl DoubleEndedIterator<Item = (I, Ident<&str>, &mut V)> + ExactSizeIterator + '_ {
+    ) -> impl DoubleEndedIterator<Item = (Ident<&str>, &mut V)> + ExactSizeIterator + '_ {
         self.items
             .iter_mut()
-            .enumerate()
-            .map(|(i, (k, v))| (I::from_index(i), k.as_str_ident(), v))
+            .map(|(name, value)| (name.as_str_ident(), value))
     }
 }
 
-impl<I: RegistryIdx, V> Index<I> for Registry<I, V> {
-    type Output = V;
-
-    fn index(&self, index: I) -> &Self::Output {
-        self.items
-            .get_index(index.to_index())
-            .unwrap_or_else(|| panic!("out of bounds registry index of {}", index.to_index()))
-            .1
-    }
-}
-
-impl<I: RegistryIdx, V> IndexMut<I> for Registry<I, V> {
-    fn index_mut(&mut self, index: I) -> &mut Self::Output {
-        self.items
-            .get_index_mut(index.to_index())
-            .unwrap_or_else(|| panic!("out of bounds registry index of {}", index.to_index()))
-            .1
-    }
-}
-
-impl<'a, I: RegistryIdx, V> Index<Ident<&'a str>> for Registry<I, V> {
+impl<'a, I: RegistryIdx, V> Index<Ident<&'a str>> for StartupRegistry<I, V> {
     type Output = V;
 
     fn index(&self, index: Ident<&'a str>) -> &Self::Output {
@@ -175,7 +151,7 @@ impl<'a, I: RegistryIdx, V> Index<Ident<&'a str>> for Registry<I, V> {
     }
 }
 
-impl<'a, I: RegistryIdx, V> IndexMut<Ident<&'a str>> for Registry<I, V> {
+impl<'a, I: RegistryIdx, V> IndexMut<Ident<&'a str>> for StartupRegistry<I, V> {
     fn index_mut(&mut self, index: Ident<&'a str>) -> &mut Self::Output {
         if let Some(item) = self.items.get_mut(index.as_str()) {
             item
@@ -185,12 +161,46 @@ impl<'a, I: RegistryIdx, V> IndexMut<Ident<&'a str>> for Registry<I, V> {
     }
 }
 
-impl<I, V> Default for Registry<I, V> {
-    fn default() -> Self {
-        Self {
-            items: IndexMap::new(),
-            _marker: PhantomData,
-        }
+/// A finalized registry whose entry order determines the network IDs.
+#[derive(Debug)]
+pub struct Registry<I, V>(StartupRegistry<I, V>);
+
+impl<I: RegistryIdx, V> Registry<I, V> {
+    pub fn get(&self, name: Ident<&str>) -> Option<&V> {
+        self.0.get(name)
+    }
+
+    pub fn index_of(&self, name: Ident<&str>) -> Option<I> {
+        self.0.items.get_index_of(name.as_str()).map(I::from_index)
+    }
+
+    pub fn iter(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (I, Ident<&str>, &V)> + ExactSizeIterator + '_ {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(i, (name, value))| (I::from_index(i), name, value))
+    }
+}
+
+impl<'a, I: RegistryIdx, V> Index<Ident<&'a str>> for Registry<I, V> {
+    type Output = V;
+
+    fn index(&self, name: Ident<&'a str>) -> &Self::Output {
+        &self.0[name]
+    }
+}
+
+impl<I: RegistryIdx, V> Index<I> for Registry<I, V> {
+    type Output = V;
+
+    fn index(&self, index: I) -> &Self::Output {
+        self.0
+            .items
+            .get_index(index.to_index())
+            .unwrap_or_else(|| panic!("out of bounds registry index of {}", index.to_index()))
+            .1
     }
 }
 
@@ -341,6 +351,40 @@ mod tests {
             .in_set(RegistrySetup),
         );
         app.update();
+    }
+
+    #[test]
+    fn biome_ids_follow_the_final_order_when_plains_is_inserted_last() {
+        let mut app = registry_app();
+        app.add_systems(
+            PreStartup,
+            (|mut biomes: ResMut<StartupBiomes>| {
+                biomes.clear();
+                let grove: &mut Biome = biomes
+                    .insert(ident!("test:grove"), Biome::default())
+                    .unwrap();
+                grove.temperature = 0.25;
+                biomes.insert(ident!("plains"), Biome::default()).unwrap();
+            })
+            .in_set(RegistrySetup),
+        );
+        app.update();
+
+        let world = app.world();
+        let biomes = world.resource::<BiomeRegistry>();
+        let grove = biomes.index_of(ident!("test:grove")).unwrap();
+        assert_eq!(grove.to_index(), 1);
+        assert_eq!(biomes[grove].temperature, 0.25);
+        assert_eq!(
+            biomes.index_of(ident!("plains")),
+            Some(biome::BiomeId::DEFAULT)
+        );
+        assert_eq!(
+            world
+                .resource::<RegistryCodec>()
+                .entry_id("minecraft:worldgen/biome", "test:grove"),
+            Some(1)
+        );
     }
 
     #[test]

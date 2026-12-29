@@ -28,7 +28,7 @@ pub use unloaded::UnloadedChunk;
 
 use super::bvh::GetChunkPos;
 use super::message::Messages;
-use super::{Layer, SquaredRadius, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::{Layer, Sphere, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 
 /// A [`Component`] containing the [chunks](LoadedChunk) and [dimension
 /// information](chunkedge_registry::dimension_type::DimensionTypeId) of a
@@ -83,15 +83,7 @@ pub(crate) enum LocalMsg {
         pos: ChunkPos,
         except: Entity,
     },
-    RadiusAt {
-        center: BlockPos,
-        radius_squared: SquaredRadius,
-    },
-    RadiusAtExcept {
-        center: BlockPos,
-        radius_squared: SquaredRadius,
-        except: Entity,
-    },
+    Sphere(Sphere),
     /// Instruct clients to load or unload the chunk at `pos`. Loading and
     /// unloading are combined into a single message so that load/unload order
     /// is not lost when messages are sorted.
@@ -112,10 +104,16 @@ impl GetChunkPos for LocalMsg {
         match *self {
             LocalMsg::PacketAt { pos } => pos,
             LocalMsg::PacketAtExcept { pos, .. } => pos,
-            LocalMsg::RadiusAt { center, .. } => center.into(),
-            LocalMsg::RadiusAtExcept { center, .. } => center.into(),
+            LocalMsg::Sphere(area) => area.center.into(),
             LocalMsg::ChangeBiome { pos } => pos,
             LocalMsg::ChangeChunkState { pos } => pos,
+        }
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        match *self {
+            Self::Sphere(area) => Some(area.chunk_bounds()),
+            _ => None,
         }
     }
 }

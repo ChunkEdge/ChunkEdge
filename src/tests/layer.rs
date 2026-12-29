@@ -40,12 +40,20 @@ fn layer_broadcasts_use_block_radii_and_include_the_boundary() {
                     id: distance.into(),
                 });
         }
-        let center = BlockPos::new(5, 0, 0);
+        // These centers are outside the client's view, including negative chunks.
+        for distance in [-100, 80, 101] {
+            layer
+                .radius_writer(BlockPos::new(distance, 0, 0), 100)
+                .write_packet(&KeepAliveS2c {
+                    id: distance.into(),
+                });
+        }
+        let center = BlockPos::new(80, 0, 0);
         layer
-            .radius_except_writer(center, 10, client)
+            .radius_except_writer(center, 100, client)
             .write_packet(&KeepAliveS2c { id: 12 });
         layer
-            .radius_except_writer(center, 10, bevy_ecs::entity::Entity::PLACEHOLDER)
+            .radius_except_writer(center, 100, bevy_ecs::entity::Entity::PLACEHOLDER)
             .write_packet(&KeepAliveS2c { id: 13 });
     }
 
@@ -66,7 +74,7 @@ fn layer_broadcasts_use_block_radii_and_include_the_boundary() {
         .map(|frame| frame.decode::<KeepAliveS2c>().unwrap().id)
         .collect::<Vec<_>>();
     ids.sort_unstable();
-    assert_eq!(ids, [5, 5, 10, 10, 13, 13]);
+    assert_eq!(ids, [-100, -100, 5, 5, 10, 10, 13, 13, 80, 80]);
 }
 
 #[test]

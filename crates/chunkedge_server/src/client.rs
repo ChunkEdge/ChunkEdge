@@ -746,20 +746,8 @@ fn handle_layer_messages(
                             client.write_packet_batch(payload);
                         }
                     }
-                    crate::layer::chunk::LocalMsg::RadiusAt {
-                        center,
-                        radius_squared,
-                    } => {
-                        if radius_squared.contains(center, block_pos) {
-                            client.write_packet_batch(payload);
-                        }
-                    }
-                    crate::layer::chunk::LocalMsg::RadiusAtExcept {
-                        center,
-                        radius_squared,
-                        except,
-                    } => {
-                        if self_entity != except && radius_squared.contains(center, block_pos) {
+                    crate::layer::chunk::LocalMsg::Sphere(area) => {
+                        if area.includes(self_entity, block_pos) {
                             client.write_packet_batch(payload);
                         }
                     }
@@ -903,20 +891,8 @@ fn handle_layer_messages(
                                 client.write_packet_batch(payload);
                             }
                         }
-                        crate::layer::entity::LocalMsg::RadiusAt {
-                            center,
-                            radius_squared,
-                        } => {
-                            if radius_squared.contains(center, block_pos) {
-                                client.write_packet_batch(payload);
-                            }
-                        }
-                        crate::layer::entity::LocalMsg::RadiusAtExcept {
-                            center,
-                            radius_squared,
-                            except,
-                        } => {
-                            if self_entity != except && radius_squared.contains(center, block_pos) {
+                        crate::layer::entity::LocalMsg::Sphere(area) => {
+                            if area.includes(self_entity, block_pos) {
                                 client.write_packet_batch(payload);
                             }
                         }

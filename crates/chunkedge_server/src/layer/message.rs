@@ -260,6 +260,10 @@ impl<M: GetChunkPos> GetChunkPos for MessagePair<M> {
     fn chunk_pos(&self) -> ChunkPos {
         self.msg.chunk_pos()
     }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        self.msg.recipient_bounds()
+    }
 }
 
 #[cfg(test)]

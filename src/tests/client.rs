@@ -469,6 +469,36 @@ fn oversized_broadcast_only_disconnects_intended_viewers() {
 }
 
 #[test]
+fn radius_failures_outside_view_only_reach_recipients_in_range() {
+    use crate::layer::{EntityLayer, Layer};
+    use crate::protocol::{BlockPos, WritePacket};
+
+    let ScenarioSingleClient {
+        mut app,
+        client,
+        layer,
+        ..
+    } = ScenarioSingleClient::new();
+    app.update();
+    let center = BlockPos::new(80, 0, 0);
+    app.world_mut()
+        .get_mut::<ChunkLayer>(layer)
+        .unwrap()
+        .radius_writer(center, 79)
+        .write_packet(&oversized_packet());
+    app.update();
+    assert!(app.world().get::<Client>(client).is_some());
+
+    app.world_mut()
+        .get_mut::<EntityLayer>(layer)
+        .unwrap()
+        .radius_writer(center, 100)
+        .write_packet(&oversized_packet());
+    app.update();
+    assert!(app.world().get::<Client>(client).is_none());
+}
+
+#[test]
 fn oversized_cached_tags_disconnect_viewers() {
     let ScenarioSingleClient {
         mut app, client, ..

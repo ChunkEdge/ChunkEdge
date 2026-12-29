@@ -12,7 +12,7 @@ use rustc_hash::FxHashMap;
 
 use super::bvh::GetChunkPos;
 use super::message::Messages;
-use super::{Layer, SquaredRadius, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::{Layer, Sphere, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 use crate::client::Client;
 
 /// A [`Component`] containing Minecraft entities.
@@ -61,16 +61,7 @@ pub(crate) enum LocalMsg {
     /// packet data.
     PacketAtExcept { pos: ChunkPos, except: Entity },
     /// Send packet data to all clients in a sphere.
-    RadiusAt {
-        center: BlockPos,
-        radius_squared: SquaredRadius,
-    },
-    /// Send packet data to all clients in a sphere, except the client `except`.
-    RadiusAtExcept {
-        center: BlockPos,
-        radius_squared: SquaredRadius,
-        except: Entity,
-    },
+    Sphere(Sphere),
 }
 
 impl GetChunkPos for LocalMsg {
@@ -78,12 +69,18 @@ impl GetChunkPos for LocalMsg {
         match *self {
             LocalMsg::PacketAt { pos } => pos,
             LocalMsg::PacketAtExcept { pos, .. } => pos,
-            LocalMsg::RadiusAt { center, .. } => center.into(),
-            LocalMsg::RadiusAtExcept { center, .. } => center.into(),
+            LocalMsg::Sphere(area) => area.center.into(),
             LocalMsg::SpawnEntity { pos, .. } => pos,
             LocalMsg::SpawnEntityTransition { pos, .. } => pos,
             LocalMsg::DespawnEntity { pos, .. } => pos,
             LocalMsg::DespawnEntityTransition { pos, .. } => pos,
+        }
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        match *self {
+            Self::Sphere(area) => Some(area.chunk_bounds()),
+            _ => None,
         }
     }
 }

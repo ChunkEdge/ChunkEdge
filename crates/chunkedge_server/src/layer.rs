@@ -27,9 +27,9 @@ macro_rules! impl_layer_writers {
         layer_writer!(ViewExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
             LocalMsg::PacketAtExcept { pos: w.pos, except: w.except });
         layer_writer!(RadiusWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::RadiusAt { center: w.center, radius_squared: SquaredRadius::new(w.radius) });
+            LocalMsg::Sphere(Sphere { center: w.center, radius: w.radius, except: None }));
         layer_writer!(RadiusExceptWriter<'_>, w, w.layer, w.layer.$($threshold).+, send_local_packets,
-            LocalMsg::RadiusAtExcept { center: w.center, radius_squared: SquaredRadius::new(w.radius), except: w.except });
+            LocalMsg::Sphere(Sphere { center: w.center, radius: w.radius, except: Some(w.except) }));
     };
 }
 
@@ -49,21 +49,34 @@ use chunkedge_server_common::Server;
 pub use entity::EntityLayer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct SquaredRadius(u64);
+pub(crate) struct Sphere {
+    center: BlockPos,
+    radius: u32,
+    except: Option<Entity>,
+}
 
-impl SquaredRadius {
-    fn new(radius: u32) -> Self {
-        Self(u64::from(radius).pow(2))
+impl Sphere {
+    fn chunk_bounds(self) -> (ChunkPos, ChunkPos) {
+        let min = |v: i32| v.saturating_sub_unsigned(self.radius).div_euclid(16);
+        let max = |v: i32| v.saturating_add_unsigned(self.radius).div_euclid(16);
+        (
+            ChunkPos::new(min(self.center.x), min(self.center.z)),
+            ChunkPos::new(max(self.center.x), max(self.center.z)),
+        )
     }
 
-    pub(crate) fn contains(self, center: BlockPos, pos: BlockPos) -> bool {
+    pub(crate) fn includes(self, entity: Entity, pos: BlockPos) -> bool {
+        if self.except == Some(entity) {
+            return false;
+        }
+        let center = self.center;
         let dx = u64::from(center.x.abs_diff(pos.x));
         let dy = u64::from(center.y.abs_diff(pos.y));
         let dz = u64::from(center.z.abs_diff(pos.z));
         dx.pow(2)
             .saturating_add(dy.pow(2))
             .saturating_add(dz.pow(2))
-            <= self.0
+            <= u64::from(self.radius).pow(2)
     }
 }
 

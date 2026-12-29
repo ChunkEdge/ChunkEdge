@@ -7,7 +7,7 @@ use chunkedge_registry::biome::BiomeId;
 
 use super::chunk::{
     BiomeContainer, BlockStateContainer, Chunk, MAX_HEIGHT, SECTION_BLOCK_COUNT, check_biome_oob,
-    check_block_oob, check_section_oob,
+    check_block_oob, check_section_oob, section_index,
 };
 
 #[derive(Clone, Default, Debug)]
@@ -71,19 +71,15 @@ impl Chunk for UnloadedChunk {
     fn block_state(&self, x: u32, y: u32, z: u32) -> BlockState {
         check_block_oob(self, x, y, z);
 
-        let idx = x + z * 16 + y % 16 * 16 * 16;
-        self.sections[y as usize / 16]
-            .block_states
-            .get(idx as usize)
+        let idx = section_index::<16>(x, y, z);
+        self.sections[y as usize / 16].block_states.get(idx)
     }
 
     fn set_block_state(&mut self, x: u32, y: u32, z: u32, block: BlockState) -> BlockState {
         check_block_oob(self, x, y, z);
 
-        let idx = x + z * 16 + y % 16 * 16 * 16;
-        self.sections[y as usize / 16]
-            .block_states
-            .set(idx as usize, block)
+        let idx = section_index::<16>(x, y, z);
+        self.sections[y as usize / 16].block_states.set(idx, block)
     }
 
     fn fill_block_state_section(&mut self, sect_y: u32, block: BlockState) {
@@ -130,17 +126,15 @@ impl Chunk for UnloadedChunk {
     fn biome(&self, x: u32, y: u32, z: u32) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        self.sections[y as usize / 4].biomes.get(idx as usize)
+        let idx = section_index::<4>(x, y, z);
+        self.sections[y as usize / 4].biomes.get(idx)
     }
 
     fn set_biome(&mut self, x: u32, y: u32, z: u32, biome: BiomeId) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        self.sections[y as usize / 4]
-            .biomes
-            .set(idx as usize, biome)
+        let idx = section_index::<4>(x, y, z);
+        self.sections[y as usize / 4].biomes.set(idx, biome)
     }
 
     fn fill_biome_section(&mut self, sect_y: u32, biome: BiomeId) {

@@ -308,6 +308,12 @@ pub(super) fn check_section_oob(chunk: &impl Chunk, sect_y: u32) {
     );
 }
 
+/// Flattens block or biome coordinates within an already selected section.
+/// Only Y can span multiple sections in chunk coordinates.
+pub(super) const fn section_index<const SIDE: u32>(x: u32, y: u32, z: u32) -> usize {
+    (x + z * SIDE + (y % SIDE) * SIDE * SIDE) as usize
+}
+
 /// Returns the minimum number of bits needed to represent the integer `n`.
 pub(super) const fn bit_width(n: usize) -> usize {
     (usize::BITS - n.leading_zeros()) as usize
@@ -321,6 +327,13 @@ mod tests {
     #[test]
     fn chunk_get_set() {
         fn check(mut chunk: impl Chunk) {
+            use chunkedge_registry::RegistryIdx;
+
+            let biome = BiomeId::from_index(1);
+            chunk.set_biome(1, 4, 3, biome);
+            assert_eq!(chunk.biome(1, 4, 3), biome);
+            assert_eq!(chunk.biome(1, 0, 3), BiomeId::DEFAULT);
+
             assert_eq!(
                 chunk.set_block_state(1, 2, 3, BlockState::IRON_CHAIN),
                 BlockState::AIR

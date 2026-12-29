@@ -23,7 +23,7 @@ use parking_lot::Mutex; // Using nonstandard mutex to avoid poisoning API.
 use super::block_entity::client_update_tag;
 use super::chunk::{
     BiomeContainer, BlockStateContainer, Chunk, SECTION_BLOCK_COUNT, bit_width, check_biome_oob,
-    check_block_oob, check_section_oob,
+    check_block_oob, check_section_oob, section_index,
 };
 use super::paletted_container::PalettedContainer;
 use super::unloaded::{self, UnloadedChunk};
@@ -662,10 +662,8 @@ impl Chunk for LoadedChunk {
     fn block_state(&self, x: u32, y: u32, z: u32) -> BlockState {
         check_block_oob(self, x, y, z);
 
-        let idx = x + z * 16 + y % 16 * 16 * 16;
-        self.sections[y as usize / 16]
-            .block_states
-            .get(idx as usize)
+        let idx = section_index::<16>(x, y, z);
+        self.sections[y as usize / 16].block_states.get(idx)
     }
 
     fn set_block_state(&mut self, x: u32, y: u32, z: u32, block: BlockState) -> BlockState {
@@ -673,9 +671,9 @@ impl Chunk for LoadedChunk {
 
         let sect_y = y / 16;
         let sect = &mut self.sections[sect_y as usize];
-        let idx = x + z * 16 + y % 16 * 16 * 16;
+        let idx = section_index::<16>(x, y, z);
 
-        let old_block = sect.block_states.set(idx as usize, block);
+        let old_block = sect.block_states.set(idx, block);
 
         if block != old_block {
             self.cached_init_packets.get_mut().clear();
@@ -729,9 +727,9 @@ impl Chunk for LoadedChunk {
             for z in 0..16 {
                 for x in 0..16 {
                     for y in 0..16 {
-                        let idx = x + z * 16 + (sect_y * 16 + y) * (16 * 16);
+                        let idx = section_index::<16>(x, y, z);
 
-                        if block != sect.block_states.get(idx as usize) {
+                        if block != sect.block_states.get(idx) {
                             self.cached_init_packets.get_mut().clear();
 
                             if Arc::strong_count(&self.viewers) > 1 {
@@ -826,17 +824,15 @@ impl Chunk for LoadedChunk {
     fn biome(&self, x: u32, y: u32, z: u32) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        self.sections[y as usize / 4].biomes.get(idx as usize)
+        let idx = section_index::<4>(x, y, z);
+        self.sections[y as usize / 4].biomes.get(idx)
     }
 
     fn set_biome(&mut self, x: u32, y: u32, z: u32, biome: BiomeId) -> BiomeId {
         check_biome_oob(self, x, y, z);
 
-        let idx = x + z * 4 + y % 4 * 4 * 4;
-        let old_biome = self.sections[y as usize / 4]
-            .biomes
-            .set(idx as usize, biome);
+        let idx = section_index::<4>(x, y, z);
+        let old_biome = self.sections[y as usize / 4].biomes.set(idx, biome);
 
         if biome != old_biome {
             self.cached_init_packets.get_mut().clear();
@@ -902,6 +898,25 @@ mod tests {
         }
 
         decoded
+    }
+
+    #[test]
+    fn filling_a_mixed_upper_section_uses_local_offsets() {
+        let mut chunk = LoadedChunk::new(48);
+        chunk.set_block_state(3, 0, 7, BlockState::STONE);
+        chunk.set_block_state(3, 16, 7, BlockState::STONE);
+        chunk.set_block_state(3, 32, 7, BlockState::STONE);
+        let _viewer = chunk.viewer_token();
+
+        chunk.fill_block_state_section(1, BlockState::AIR);
+
+        assert_eq!(chunk.block_state(3, 0, 7), BlockState::STONE);
+        assert_eq!(chunk.block_state(3, 16, 7), BlockState::AIR);
+        assert_eq!(chunk.block_state(3, 32, 7), BlockState::STONE);
+        let updates = &chunk.sections[1].updates;
+        assert_eq!(updates.len(), 1);
+        let update = updates[0];
+        assert_eq!((update.off_x(), update.off_y(), update.off_z()), (3, 0, 7));
     }
 
     #[test]

@@ -476,6 +476,52 @@ fn entity_layer_switching() {
 }
 
 #[test]
+fn entity_entering_view_spawns_before_movement_across_bvh_split() {
+    use crate::protocol::entity_movement::PositionPath;
+    use crate::protocol::packets::play::EntityPositionSyncS2c;
+
+    let ScenarioSingleClient {
+        mut app,
+        client,
+        layer,
+        mut helper,
+    } = ScenarioSingleClient::new();
+
+    app.world_mut().get_mut::<Position>(client).unwrap().0.x = 528.0;
+    // The distant cow forces the BVH to split. Only the second cow enters view.
+    let cows = [-80.0, 432.0].map(|x| {
+        app.world_mut()
+            .spawn((
+                CowEntity,
+                Position::new([x, 0.0, 0.0]),
+                EntityLayerId(layer),
+            ))
+            .id()
+    });
+    app.update();
+    helper.collect_received().assert_count::<AddEntityS2c>(0);
+
+    for cow in cows {
+        app.world_mut().get_mut::<Position>(cow).unwrap().0.x += 80.0;
+    }
+    app.update();
+
+    let received = helper.collect_received();
+    received.assert_count::<AddEntityS2c>(1);
+    received.assert_count::<EntityPositionSyncS2c>(1);
+    received.assert_order::<(AddEntityS2c, EntityPositionSyncS2c)>();
+
+    let spawn = received.first::<AddEntityS2c>();
+    let movement = received.first::<EntityPositionSyncS2c>();
+    assert_eq!(spawn.entity_id, movement.entity_id);
+    assert_eq!(spawn.position.x, 432.0);
+    assert_eq!(
+        movement.position,
+        PositionPath::Linear([512.0, 0.0, 0.0].into())
+    );
+}
+
+#[test]
 fn chunk_entity_spawn_despawn() {
     let ScenarioSingleClient {
         mut app,

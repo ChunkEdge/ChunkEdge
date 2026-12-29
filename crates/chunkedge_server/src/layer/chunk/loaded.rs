@@ -51,9 +51,8 @@ pub struct LoadedChunk {
     changed_block_entities: BTreeSet<u32>,
     /// If any biomes in this chunk have been modified this tick.
     changed_biomes: bool,
-    /// Cached bytes of the chunk initialization packet. The cache is considered
-    /// invalidated if empty. This should be cleared whenever the chunk is
-    /// modified in an observable way, even if the chunk is not viewed.
+    /// Caches the initialization packet or its encoding error. Clear this
+    /// whenever the encoded representation changes, even without viewers.
     cached_init_packets: Mutex<PacketBatch>,
 }
 
@@ -639,50 +638,35 @@ impl Chunk for LoadedChunk {
 
         let sect = &mut self.sections[sect_y as usize];
 
-        if let PalettedContainer::Single(b) = &sect.block_states {
-            if *b != block {
-                self.cached_init_packets.get_mut().clear();
+        if matches!(sect.block_states, PalettedContainer::Single(b) if b == block) {
+            return;
+        }
 
-                if Arc::strong_count(&self.viewers) > 1 {
-                    // The whole section is being modified, so any previous modifications would
-                    // be overwritten.
-                    sect.updates.clear();
+        // Replacing a palette can change the encoding even if every block
+        // already has the requested state.
+        self.cached_init_packets.get_mut().clear();
 
-                    // Push section updates for all the blocks in the section.
-                    sect.updates.reserve_exact(SECTION_BLOCK_COUNT);
-                    for z in 0..16 {
-                        for x in 0..16 {
-                            for y in 0..16 {
-                                sect.updates.push(
-                                    ChunkDeltaUpdateEntry::new()
-                                        .with_off_x(x)
-                                        .with_off_y(y)
-                                        .with_off_z(z)
-                                        .with_block_state(block.to_raw().into()),
-                                );
-                            }
-                        }
-                    }
-                }
+        if Arc::strong_count(&self.viewers) > 1 {
+            let replace_all = matches!(sect.block_states, PalettedContainer::Single(_));
+            if replace_all {
+                // All previous modifications in this section will be overwritten.
+                sect.updates.clear();
+                sect.updates.reserve_exact(SECTION_BLOCK_COUNT);
             }
-        } else {
+
             for z in 0..16 {
                 for x in 0..16 {
                     for y in 0..16 {
-                        let idx = section_index::<16>(x, y, z);
-
-                        if block != sect.block_states.get(idx) {
-                            self.cached_init_packets.get_mut().clear();
-
-                            if Arc::strong_count(&self.viewers) > 1 {
-                                sect.updates.push(
-                                    ChunkDeltaUpdateEntry::new()
-                                        .with_off_x(x as u8)
-                                        .with_off_y(y as u8)
-                                        .with_off_z(z as u8)
-                                        .with_block_state(block.to_raw().into()),
-                                );
-                            }
+                        if replace_all
+                            || block != sect.block_states.get(section_index::<16>(x, y, z))
+                        {
+                            sect.updates.push(
+                                ChunkDeltaUpdateEntry::new()
+                                    .with_off_x(x as u8)
+                                    .with_off_y(y as u8)
+                                    .with_off_z(z as u8)
+                                    .with_block_state(block.to_raw().into()),
+                            );
                         }
                     }
                 }
@@ -809,7 +793,9 @@ impl Chunk for LoadedChunk {
     }
 
     fn shrink_to_fit(&mut self) {
-        self.cached_init_packets.get_mut().shrink_to_fit();
+        // Compacted palettes may fit the packet limit even if the cached
+        // encoding failed. Release the old buffer along with any error.
+        *self.cached_init_packets.get_mut() = PacketBatch::default();
 
         for sect in &mut self.sections {
             sect.block_states.shrink_to_fit();
@@ -935,6 +921,48 @@ mod tests {
     }
 
     #[test]
+    fn palette_compaction_retries_oversized_chunk_initialization() {
+        use chunkedge_binary::BoundExceeded;
+        use chunkedge_protocol::encode::PacketEncoder;
+
+        let info = ChunkLayerInfo {
+            dimension_type: DimensionTypeId::new(0),
+            height: 4064,
+            min_y: -2032,
+            biome_registry_len: 2,
+            threshold: CompressionThreshold(-1),
+        };
+        let mut chunk = LoadedChunk::new(info.height, info.biome_registry_len);
+
+        // Grow the block palette into direct storage, then remove the extra
+        // states. Each section still uses direct storage until compacted.
+        let mut section = Section::default();
+        for id in 1..=256 {
+            section
+                .block_states
+                .set(id, BlockState::from_raw(id as u16).unwrap());
+        }
+        for i in 1..=256 {
+            section.block_states.set(i, BlockState::AIR);
+        }
+        section.biomes.set(0, BiomeId::from_index(1));
+        chunk.sections.fill(section);
+
+        let encode = |chunk: &LoadedChunk| {
+            let mut writer = PacketEncoder::new();
+            chunk.write_init_packets(&mut writer, ChunkPos::default(), &info);
+            writer.take()
+        };
+        let err = encode(&chunk).unwrap_err();
+        let bound = err.0.downcast_ref::<BoundExceeded>().unwrap();
+        assert_eq!(bound.limit, 2_097_152);
+        assert!(bound.size > bound.limit);
+
+        chunk.shrink_to_fit();
+        assert!(!encode(&chunk).unwrap().is_empty());
+    }
+
+    #[test]
     fn loaded_chunk_changes_clear_packet_cache() {
         #[track_caller]
         fn check<T>(chunk: &mut LoadedChunk, change: impl FnOnce(&mut LoadedChunk) -> T) {
@@ -971,6 +999,11 @@ mod tests {
         });
         check(&mut chunk, |c| c.set_biome(1, 2, 3, BiomeId::from_index(4)));
         check(&mut chunk, |c| c.fill_biomes(BiomeId::DEFAULT));
+        check(&mut chunk, |c| c.set_block_state(0, 4, 0, BlockState::AIR));
+        // Filling a uniform section can still replace an indirect palette.
+        check(&mut chunk, |c| {
+            c.fill_block_state_section(0, BlockState::AIR)
+        });
         check(&mut chunk, |c| c.fill_block_states(BlockState::WET_SPONGE));
         check(&mut chunk, |c| {
             c.set_block_entity(3, 40, 5, Some(compound! {}))

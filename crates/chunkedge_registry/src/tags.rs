@@ -89,7 +89,6 @@ impl StartupTags {
         TagsRegistry {
             registries: groups,
             required_tags,
-            sent_groups: BTreeSet::new(),
             play: PacketBatch::default(),
             configuration: PacketBatch::default(),
         }
@@ -108,7 +107,6 @@ impl StartupTags {
 pub struct TagsRegistry {
     pub registries: RegistryMap,
     required_tags: BTreeMap<Ident<String>, BTreeSet<Ident<String>>>,
-    sent_groups: BTreeSet<Ident<String>>,
     play: PacketBatch,
     configuration: PacketBatch,
 }
@@ -136,11 +134,6 @@ impl TagsRegistry {
                     group.insert(name.clone(), Vec::new());
                 }
             }
-        }
-
-        // Clients retain omitted groups. Send an empty group to clear its tags.
-        for id in &self.sent_groups {
-            self.registries.entry(id.clone()).or_default();
         }
     }
 
@@ -181,6 +174,10 @@ fn cache_tags_packet(server: Res<Server>, codec: Res<RegistryCodec>, tags: ResMu
     );
 
     if tags.play.as_bytes().is_ok() {
-        tags.sent_groups.extend(groups.keys().cloned());
+        // Clients retain omitted groups. Remember runtime groups so removing
+        // one sends an empty group without keeping its individual tag names.
+        for id in groups.keys() {
+            tags.required_tags.entry(id.clone()).or_default();
+        }
     }
 }

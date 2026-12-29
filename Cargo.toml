@@ -49,7 +49,7 @@ scoreboard = ["dep:chunkedge_scoreboard"]
 world_border = ["dep:chunkedge_world_border"]
 command = ["dep:chunkedge_command", "dep:chunkedge_command_macros"]
 weather = ["dep:chunkedge_weather"]
-testing = []
+testing = ["log", "network"]
 
 [dependencies]
 anyhow.workspace = true

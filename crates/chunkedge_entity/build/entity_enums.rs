@@ -4,38 +4,35 @@ use anyhow::Context;
 use heck::ToPascalCase;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-#[derive(Deserialize)]
-struct ExtractedEntity {
-    fields: Vec<ExtractedField>,
-}
+use super::{Entities, Metadata};
 
-#[derive(Deserialize)]
-struct ExtractedField {
-    #[serde(rename = "type")]
-    kind: String,
-    default_value: JsonValue,
-}
-
-pub(super) fn build() -> anyhow::Result<TokenStream> {
-    let misc: BTreeMap<String, BTreeMap<String, i32>> =
-        serde_json::from_str(chunkedge_generated::extracted::MISC_JSON)?;
-    let enum_keys: BTreeSet<_> = misc
-        .keys()
-        .filter(|name| metadata_enum_name(name).is_some())
-        .cloned()
-        .collect();
-    let defaults = extracted_defaults(&enum_keys)?;
+pub(super) fn build(metadata: &Metadata, entities: &Entities) -> anyhow::Result<TokenStream> {
+    let enums = metadata
+        .enums
+        .iter()
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "villager_type" | "villager_profession" | "humanoid_arm" | "pose"
+            ) || name.ends_with("_state")
+        })
+        .chain(
+            metadata
+                .tracked_registries
+                .iter()
+                .filter(|(name, _)| name.as_str() != "painting_variant"),
+        )
+        .collect::<BTreeMap<_, _>>();
+    let enum_keys = enums.keys().map(|name| name.as_str()).collect();
+    let defaults = extracted_defaults(entities, &enum_keys)?;
     let mut output = TokenStream::new();
 
     let mut fields = Vec::new();
     let mut initializers = Vec::new();
-    for (registry_name, entries) in &misc {
-        let Some(rust_name) = metadata_enum_name(registry_name) else {
-            continue;
-        };
+    for (registry_name, entries) in enums {
+        let rust_name = registry_name.to_pascal_case();
         let default_name = defaults
             .get(registry_name)
             .with_context(|| format!("missing default for {registry_name} in entities.json"))?;
@@ -78,7 +75,7 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         );
 
         let enum_name = format_ident!("{rust_name}");
-        if is_registry_variant(registry_name) {
+        if metadata.tracked_registries.contains_key(registry_name) {
             let registry = format!("minecraft:{registry_name}");
             let field = format_ident!("{registry_name}");
             let count = registry_names.len();
@@ -127,45 +124,14 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
     Ok(output)
 }
 
-pub(super) fn is_registry_variant(handler: &str) -> bool {
-    matches!(
-        handler,
-        "cat_sound_variant"
-            | "cat_variant"
-            | "chicken_sound_variant"
-            | "chicken_variant"
-            | "cow_sound_variant"
-            | "cow_variant"
-            | "frog_variant"
-            | "painting_variant"
-            | "pig_sound_variant"
-            | "pig_variant"
-            | "wolf_sound_variant"
-            | "wolf_variant"
-            | "zombie_nautilus_variant"
-    )
-}
-
-fn metadata_enum_name(registry_name: &str) -> Option<String> {
-    match registry_name {
-        "villager_type" | "villager_profession" | "humanoid_arm" | "pose" => {
-            Some(registry_name.to_pascal_case())
-        }
-        "painting_variant" => None, // Generated together with painting dimensions.
-        name if is_registry_variant(name) || name.ends_with("_state") => {
-            Some(name.to_pascal_case())
-        }
-        _ => None,
-    }
-}
-
-fn extracted_defaults(enum_keys: &BTreeSet<String>) -> anyhow::Result<BTreeMap<String, String>> {
-    let entities: BTreeMap<String, ExtractedEntity> =
-        serde_json::from_str(include_str!("../extracted/entities.json"))?;
+fn extracted_defaults(
+    entities: &Entities,
+    enum_keys: &BTreeSet<&str>,
+) -> anyhow::Result<BTreeMap<String, String>> {
     let mut defaults = BTreeMap::new();
 
     for (entity_name, entity) in entities {
-        for field in entity.fields {
+        for field in &entity.fields {
             if field.kind == "villager_data" {
                 for (registry_name, field_name) in [
                     ("villager_type", "type"),
@@ -180,7 +146,7 @@ fn extracted_defaults(enum_keys: &BTreeSet<String>) -> anyhow::Result<BTreeMap<S
                         })?;
                     record_default(&mut defaults, registry_name, value)?;
                 }
-            } else if enum_keys.contains(&field.kind) {
+            } else if enum_keys.contains(field.kind.as_str()) {
                 let value = field.default_value.as_str().with_context(|| {
                     format!("non-string {} default in {entity_name}", field.kind)
                 })?;

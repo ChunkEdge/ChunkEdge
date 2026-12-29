@@ -13,6 +13,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.network.syncher.EntityDataSerializer;
 import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.EntityEvent;
@@ -89,34 +90,6 @@ public class Misc implements Main.Extractor {
         }
         miscJson.add("villager_profession", villagerProfessionJson);
 
-        miscJson.add("cat_variant", dynamicVariants(dynamicRegistry(Registries.CAT_VARIANT)));
-        miscJson.add("frog_variant", dynamicVariants(dynamicRegistry(Registries.FROG_VARIANT)));
-        miscJson.add("wolf_variant", dynamicVariants(dynamicRegistry(Registries.WOLF_VARIANT)));
-        miscJson.add("pig_variant", dynamicVariants(dynamicRegistry(Registries.PIG_VARIANT)));
-        miscJson.add("cow_variant", dynamicVariants(dynamicRegistry(Registries.COW_VARIANT)));
-        miscJson.add(
-                "chicken_variant", dynamicVariants(dynamicRegistry(Registries.CHICKEN_VARIANT)));
-        miscJson.add(
-                "painting_variant", dynamicVariants(dynamicRegistry(Registries.PAINTING_VARIANT)));
-        miscJson.add(
-                "wolf_sound_variant",
-                dynamicVariants(dynamicRegistry(Registries.WOLF_SOUND_VARIANT)));
-        miscJson.add(
-                "cat_sound_variant",
-                dynamicVariants(dynamicRegistry(Registries.CAT_SOUND_VARIANT)));
-        miscJson.add(
-                "chicken_sound_variant",
-                dynamicVariants(dynamicRegistry(Registries.CHICKEN_SOUND_VARIANT)));
-        miscJson.add(
-                "cow_sound_variant",
-                dynamicVariants(dynamicRegistry(Registries.COW_SOUND_VARIANT)));
-        miscJson.add(
-                "pig_sound_variant",
-                dynamicVariants(dynamicRegistry(Registries.PIG_SOUND_VARIANT)));
-        miscJson.add(
-                "zombie_nautilus_variant",
-                dynamicVariants(dynamicRegistry(Registries.ZOMBIE_NAUTILUS_VARIANT)));
-
         var directionJson = new JsonObject();
         for (var dir : Direction.values()) {
             directionJson.addProperty(dir.name(), dir.get3DDataValue());
@@ -164,6 +137,17 @@ public class Misc implements Main.Extractor {
             }
         }
         miscJson.add("tracked_data_handler", trackedDataHandlerJson);
+
+        var trackedRegistries = new JsonObject();
+        for (var registry : RegistryDataLoader.SYNCHRONIZED_REGISTRIES) {
+            var name = registry.key().identifier().getPath();
+            if (trackedDataHandlerJson.has(name)) {
+                trackedRegistries.add(
+                        name,
+                        dynamicVariants(server.registryAccess().lookupOrThrow(registry.key())));
+            }
+        }
+        miscJson.add("tracked_registries", trackedRegistries);
 
         return miscJson;
     }

@@ -223,9 +223,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(
-        expected = "variant registry minecraft:frog_variant must contain at least one entry"
-    )]
+    #[should_panic(expected = "registry minecraft:frog_variant must contain at least one entry")]
     fn empty_variant_registry_is_rejected() {
         let mut app = registry_app();
         app.add_systems(

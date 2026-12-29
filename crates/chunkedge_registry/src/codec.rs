@@ -139,18 +139,6 @@ impl Default for StartupCodec {
 
 impl StartupCodec {
     pub(super) fn finalize(self) -> RegistryCodec {
-        // RegistryDataLoader only loads synchronized registries and requires
-        // every animal, sound and painting variant registry to be nonempty.
-        for key in &self.synchronized {
-            if key.as_str().ends_with("_variant") {
-                assert!(
-                    self.registries
-                        .get(key)
-                        .is_some_and(|entries| !entries.is_empty()),
-                    "variant registry {key} must contain at least one entry"
-                );
-            }
-        }
         let mut ids = BTreeMap::new();
         for (key, entries) in &self.registries {
             assert!(
@@ -172,12 +160,20 @@ impl StartupCodec {
             ids,
         };
 
-        // Vanilla resolves these entries while building default components during login.
+        // Vanilla requires nonempty registries for variants and resolves specific
+        // entries while building default components during login.
         let required: BTreeMap<&str, Vec<&str>> = serde_json::from_slice(include_bytes!(
             "../extracted/required_registry_entries.json"
         ))
         .expect("failed to decode required registry entries");
         for (registry, entries) in required {
+            assert!(
+                codec
+                    .registries
+                    .get(registry)
+                    .is_some_and(|values| !values.is_empty()),
+                "registry {registry} must contain at least one entry"
+            );
             for name in entries {
                 assert!(
                     codec.entry_id(registry, name).is_some(),

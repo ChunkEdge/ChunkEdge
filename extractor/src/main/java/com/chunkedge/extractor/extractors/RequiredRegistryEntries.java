@@ -14,10 +14,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderLookup.RegistryLookup;
 import net.minecraft.core.RegistrySynchronization;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.RegistryDataLoader;
+import net.minecraft.resources.RegistryValidator;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 
-/** Records the synchronized entries looked up when clients build default components. */
+/** Each listed registry must be nonempty and contain the entries used by default components. */
 public record RequiredRegistryEntries(MinecraftServer server) implements Main.Extractor {
     @Override
     public String fileName() {
@@ -27,6 +29,12 @@ public record RequiredRegistryEntries(MinecraftServer server) implements Main.Ex
     @Override
     public JsonElement extract() {
         Map<String, Set<String>> entries = new TreeMap<>();
+        for (var registry : RegistryDataLoader.SYNCHRONIZED_REGISTRIES) {
+            if (registry.validator() == RegistryValidator.NON_EMPTY) {
+                entries.put(registry.key().identifier().toString(), new TreeSet<>());
+            }
+        }
+
         var lookups =
                 server.registryAccess()
                         .listRegistries()

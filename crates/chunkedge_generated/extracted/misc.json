@@ -5,47 +5,12 @@
     "scared": 2,
     "unrolling": 3
   },
-  "cat_sound_variant": {
-    "classic": 0,
-    "royal": 1
-  },
-  "cat_variant": {
-    "all_black": 0,
-    "black": 1,
-    "british_shorthair": 2,
-    "calico": 3,
-    "jellie": 4,
-    "persian": 5,
-    "ragdoll": 6,
-    "red": 7,
-    "siamese": 8,
-    "tabby": 9,
-    "white": 10
-  },
-  "chicken_sound_variant": {
-    "classic": 0,
-    "picky": 1
-  },
-  "chicken_variant": {
-    "cold": 0,
-    "temperate": 1,
-    "warm": 2
-  },
   "copper_golem_state": {
     "dropping_item": 3,
     "dropping_no_item": 4,
     "getting_item": 1,
     "getting_no_item": 2,
     "idle": 0
-  },
-  "cow_sound_variant": {
-    "classic": 0,
-    "moody": 1
-  },
-  "cow_variant": {
-    "cold": 0,
-    "temperate": 1,
-    "warm": 2
   },
   "direction": {
     "DOWN": 0,
@@ -291,67 +256,9 @@
     "zombie_villager": 159,
     "zombified_piglin": 160
   },
-  "frog_variant": {
-    "cold": 0,
-    "temperate": 1,
-    "warm": 2
-  },
   "humanoid_arm": {
     "left": 0,
     "right": 1
-  },
-  "painting_variant": {
-    "alban": 0,
-    "aztec": 1,
-    "aztec2": 2,
-    "backyard": 3,
-    "baroque": 4,
-    "bomb": 5,
-    "bouquet": 6,
-    "burning_skull": 7,
-    "bust": 8,
-    "cavebird": 9,
-    "changing": 10,
-    "cotan": 11,
-    "courbet": 12,
-    "creebet": 13,
-    "dennis": 14,
-    "donkey_kong": 15,
-    "earth": 16,
-    "endboss": 17,
-    "fern": 18,
-    "fighters": 19,
-    "finding": 20,
-    "fire": 21,
-    "graham": 22,
-    "humble": 23,
-    "kebab": 24,
-    "lowmist": 25,
-    "match": 26,
-    "meditative": 27,
-    "orb": 28,
-    "owlemons": 29,
-    "passage": 30,
-    "pigscene": 31,
-    "plant": 32,
-    "pointer": 33,
-    "pond": 34,
-    "pool": 35,
-    "prairie_ride": 36,
-    "sea": 37,
-    "skeleton": 38,
-    "skull_and_roses": 39,
-    "stage": 40,
-    "sunflowers": 41,
-    "sunset": 42,
-    "tides": 43,
-    "unpacked": 44,
-    "void": 45,
-    "wanderer": 46,
-    "wasteland": 47,
-    "water": 48,
-    "wind": 49,
-    "wither": 50
   },
   "particle_type": {
     "angry_villager": 0,
@@ -483,16 +390,6 @@
     "witch": 81,
     "yellow_poplar_leaves": 46
   },
-  "pig_sound_variant": {
-    "big": 0,
-    "classic": 1,
-    "mini": 2
-  },
-  "pig_variant": {
-    "cold": 0,
-    "temperate": 1,
-    "warm": 2
-  },
   "pose": {
     "croaking": 8,
     "crouching": 5,
@@ -568,6 +465,135 @@
     "wolf_variant": 25,
     "zombie_nautilus_variant": 32
   },
+  "tracked_registries": {
+    "cat_sound_variant": {
+      "classic": 0,
+      "royal": 1
+    },
+    "cat_variant": {
+      "all_black": 0,
+      "black": 1,
+      "british_shorthair": 2,
+      "calico": 3,
+      "jellie": 4,
+      "persian": 5,
+      "ragdoll": 6,
+      "red": 7,
+      "siamese": 8,
+      "tabby": 9,
+      "white": 10
+    },
+    "chicken_sound_variant": {
+      "classic": 0,
+      "picky": 1
+    },
+    "chicken_variant": {
+      "cold": 0,
+      "temperate": 1,
+      "warm": 2
+    },
+    "cow_sound_variant": {
+      "classic": 0,
+      "moody": 1
+    },
+    "cow_variant": {
+      "cold": 0,
+      "temperate": 1,
+      "warm": 2
+    },
+    "frog_variant": {
+      "cold": 0,
+      "temperate": 1,
+      "warm": 2
+    },
+    "painting_variant": {
+      "alban": 0,
+      "aztec": 1,
+      "aztec2": 2,
+      "backyard": 3,
+      "baroque": 4,
+      "bomb": 5,
+      "bouquet": 6,
+      "burning_skull": 7,
+      "bust": 8,
+      "cavebird": 9,
+      "changing": 10,
+      "cotan": 11,
+      "courbet": 12,
+      "creebet": 13,
+      "dennis": 14,
+      "donkey_kong": 15,
+      "earth": 16,
+      "endboss": 17,
+      "fern": 18,
+      "fighters": 19,
+      "finding": 20,
+      "fire": 21,
+      "graham": 22,
+      "humble": 23,
+      "kebab": 24,
+      "lowmist": 25,
+      "match": 26,
+      "meditative": 27,
+      "orb": 28,
+      "owlemons": 29,
+      "passage": 30,
+      "pigscene": 31,
+      "plant": 32,
+      "pointer": 33,
+      "pond": 34,
+      "pool": 35,
+      "prairie_ride": 36,
+      "sea": 37,
+      "skeleton": 38,
+      "skull_and_roses": 39,
+      "stage": 40,
+      "sunflowers": 41,
+      "sunset": 42,
+      "tides": 43,
+      "unpacked": 44,
+      "void": 45,
+      "wanderer": 46,
+      "wasteland": 47,
+      "water": 48,
+      "wind": 49,
+      "wither": 50
+    },
+    "pig_sound_variant": {
+      "big": 0,
+      "classic": 1,
+      "mini": 2
+    },
+    "pig_variant": {
+      "cold": 0,
+      "temperate": 1,
+      "warm": 2
+    },
+    "wolf_sound_variant": {
+      "angry": 0,
+      "big": 1,
+      "classic": 2,
+      "cute": 3,
+      "grumpy": 4,
+      "puglin": 5,
+      "sad": 6
+    },
+    "wolf_variant": {
+      "ashen": 0,
+      "black": 1,
+      "chestnut": 2,
+      "pale": 3,
+      "rusty": 4,
+      "snowy": 5,
+      "spotted": 6,
+      "striped": 7,
+      "woods": 8
+    },
+    "zombie_nautilus_variant": {
+      "temperate": 0,
+      "warm": 1
+    }
+  },
   "villager_profession": {
     "minecraft:armorer": 1,
     "minecraft:butcher": 2,
@@ -599,29 +625,5 @@
     "oxidized": 3,
     "unaffected": 0,
     "weathered": 2
-  },
-  "wolf_sound_variant": {
-    "angry": 0,
-    "big": 1,
-    "classic": 2,
-    "cute": 3,
-    "grumpy": 4,
-    "puglin": 5,
-    "sad": 6
-  },
-  "wolf_variant": {
-    "ashen": 0,
-    "black": 1,
-    "chestnut": 2,
-    "pale": 3,
-    "rusty": 4,
-    "snowy": 5,
-    "spotted": 6,
-    "striped": 7,
-    "woods": 8
-  },
-  "zombie_nautilus_variant": {
-    "temperate": 0,
-    "warm": 1
   }
 }

@@ -89,6 +89,7 @@ public class Main implements ModInitializer {
                             new Extractor[] {
                                 new Blocks(),
                                 new StaticRegistries(server),
+                                new RequiredRegistryEntries(server),
                                 new Tags(server),
                                 new Paintings(server),
                                 new Enchants(server),

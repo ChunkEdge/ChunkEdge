@@ -239,6 +239,35 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(
+        expected = "registry minecraft:jukebox_song is missing required entry minecraft:11"
+    )]
+    fn default_music_disc_song_cannot_be_renamed() {
+        let mut app = registry_app();
+        let mut codec = app.world_mut().resource_mut::<StartupCodec>();
+        let songs = codec.registry_mut(ident!("jukebox_song"));
+        let song = songs
+            .iter_mut()
+            .find(|song| song.name.as_str() == "minecraft:11")
+            .unwrap();
+        song.name = ident!("test:song").into();
+        app.update();
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "registry minecraft:dispense_behavior is missing required entry minecraft:default"
+    )]
+    fn default_dispense_behavior_cannot_be_removed() {
+        let mut app = registry_app();
+        app.world_mut()
+            .resource_mut::<StartupCodec>()
+            .registry_mut(ident!("dispense_behavior"))
+            .retain(|entry| entry.name.as_str() != "minecraft:default");
+        app.update();
+    }
+
+    #[test]
     #[should_panic(expected = "vanilla does not synchronize registry minecraft:villager_type")]
     fn static_registry_cannot_be_replaced() {
         let mut app = registry_app();

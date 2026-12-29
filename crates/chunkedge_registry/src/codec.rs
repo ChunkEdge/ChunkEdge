@@ -167,9 +167,24 @@ impl StartupCodec {
             }
             ids.insert(key.clone(), names);
         }
-        RegistryCodec {
+        let codec = RegistryCodec {
             registries: self.registries,
             ids,
+        };
+
+        // Vanilla resolves these entries while building default components during login.
+        let required: BTreeMap<&str, Vec<&str>> = serde_json::from_slice(include_bytes!(
+            "../extracted/required_registry_entries.json"
+        ))
+        .expect("failed to decode required registry entries");
+        for (registry, entries) in required {
+            for name in entries {
+                assert!(
+                    codec.entry_id(registry, name).is_some(),
+                    "registry {registry} is missing required entry {name}"
+                );
+            }
         }
+        codec
     }
 }

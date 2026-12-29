@@ -809,8 +809,9 @@ mod tests {
             app.add_plugins((ServerPlugin, RegistryPlugin));
             let mut setup = app.world_mut().resource_mut::<StartupCodec>();
             let songs = setup.registry_mut(ident!("jukebox_song"));
-            songs[0].name = ident!("test:song").into();
-            songs.swap(0, 1);
+            let mut custom = songs[0].clone();
+            custom.name = ident!("test:song").into();
+            songs.insert(1, custom);
             app.update();
             let codec = app.world().resource::<RegistryCodec>();
             let tags = app.world().resource::<TagsRegistry>();

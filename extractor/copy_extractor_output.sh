@@ -12,4 +12,4 @@ cp run/chunkedge_extractor_output/paintings.json ../crates/chunkedge_entity/extr
 cp run/chunkedge_extractor_output/misc.json ../crates/chunkedge_generated/extracted/
 cp run/chunkedge_extractor_output/{attributes,blocks,command_argument_types,effects,item_component_types,items,packets,sounds}.json ../crates/chunkedge_generated/extracted/
 cp run/chunkedge_extractor_output/translation_keys.json ../crates/chunkedge_lang/extracted/
-cp run/chunkedge_extractor_output/{registry_codec.json,static_registries.json,tags.json} ../crates/chunkedge_registry/extracted/
+cp run/chunkedge_extractor_output/{registry_codec.json,required_registry_entries.json,static_registries.json,tags.json} ../crates/chunkedge_registry/extracted/

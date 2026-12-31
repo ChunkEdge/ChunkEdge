@@ -1,9 +1,11 @@
+use std::borrow::Cow;
 use std::hash::Hash;
 use std::io::Write;
 
 use anyhow::Context;
 use chunkedge_generated::attributes::{EntityAttribute, EntityAttributeOperation};
 use chunkedge_generated::block::{BlockEntityKind, BlockKind, BlockState};
+use chunkedge_generated::game_rule::GameRule;
 use chunkedge_generated::item::ItemKind;
 use chunkedge_generated::registry_id::RegistryId;
 use chunkedge_ident::{Ident, IdentError};
@@ -13,7 +15,7 @@ use chunkedge_text::color::RgbColor;
 use indexmap::IndexMap;
 use uuid::Uuid;
 
-use crate::{Decode, Encode, VarInt};
+use crate::{Bounded, Decode, Encode, VarInt};
 
 impl<T: Encode> Encode for Option<T> {
     fn encode(&self, mut w: impl Write) -> anyhow::Result<()> {
@@ -110,6 +112,31 @@ where
 {
     fn decode(r: &mut &'a [u8]) -> anyhow::Result<Self> {
         Ok(Ident::try_from(S::decode(r)?)?)
+    }
+}
+
+impl<const MAX: usize> Encode for Bounded<Ident<Cow<'_, str>>, MAX> {
+    fn encode(&self, w: impl Write) -> anyhow::Result<()> {
+        Bounded::<_, MAX>(self.0.as_str()).encode(w)
+    }
+}
+
+impl<'a, const MAX: usize> Decode<'a> for Bounded<Ident<Cow<'a, str>>, MAX> {
+    fn decode(r: &mut &'a [u8]) -> anyhow::Result<Self> {
+        let raw = Bounded::<&str, MAX>::decode(r)?;
+        Ok(Bounded(Ident::new(raw.0)?))
+    }
+}
+
+impl Encode for GameRule {
+    fn encode(&self, w: impl Write) -> anyhow::Result<()> {
+        VarInt(self.to_raw()).encode(w)
+    }
+}
+
+impl Decode<'_> for GameRule {
+    fn decode(r: &mut &[u8]) -> anyhow::Result<Self> {
+        Self::from_raw(VarInt::decode(r)?.0).context("invalid game rule ID")
     }
 }
 

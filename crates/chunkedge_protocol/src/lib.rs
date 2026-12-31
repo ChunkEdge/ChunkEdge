@@ -84,11 +84,11 @@ pub const MAX_PACKET_SIZE: i32 = 2_i32.pow(21) - 1; // (the maximum that can be 
 pub(crate) const MAX_UNCOMPRESSED_SIZE: usize = 8 * 1024 * 1024;
 
 /// The Minecraft protocol version this library currently targets.
-pub const PROTOCOL_VERSION: i32 = 778;
+pub const PROTOCOL_VERSION: i32 = 779;
 
 /// The stringified name of the Minecraft version this library currently
 /// targets.
-pub const MINECRAFT_VERSION: &str = "26.4";
+pub const MINECRAFT_VERSION: &str = "26.4.1";
 
 /// How large a packet should be before it is compressed by the packet encoder.
 ///

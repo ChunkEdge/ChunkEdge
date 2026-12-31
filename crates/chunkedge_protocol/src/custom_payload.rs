@@ -13,13 +13,13 @@ pub struct ModList<'a> {
 
 #[derive(Clone, Debug, Encode, Decode)]
 pub struct ModEntry<'a> {
-    pub id: Ident<Cow<'a, str>>,
+    pub id: Bounded<Ident<Cow<'a, str>>, 256>,
     pub properties: Bounded<Vec<ModProperty<'a>>, 32>,
 }
 
 #[derive(Clone, Debug, Encode, Decode)]
 pub struct ModProperty<'a> {
-    pub key: Ident<Cow<'a, str>>,
+    pub key: Bounded<Ident<Cow<'a, str>>, 64>,
     pub value: Bounded<&'a str, 128>,
 }
 

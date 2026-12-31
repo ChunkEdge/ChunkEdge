@@ -120,3 +120,32 @@ fn stepped_movement_flags_follow_the_vanilla_field_order() {
     assert_eq!(sync.head_yaw, 90.0);
     assert!(!sync.on_ground);
 }
+
+#[test]
+fn game_rule_edits_use_bounded_registry_entries() {
+    let packet = check::<play::SetGameRuleC2s>(b"\x01\x03\x04true");
+    assert_eq!(packet.entries.0[0].game_rule, play::GameRule::BlockDrops);
+    assert_eq!(packet.entries.0[0].value.0, "true");
+    assert!(play::SetGameRuleC2s::decode(&mut &b"\x01\x7f\x00"[..]).is_err());
+    let mut bytes = vec![1, 0, 65];
+    bytes.extend([b'a'; 65]);
+    assert!(play::SetGameRuleC2s::decode(&mut bytes.as_slice()).is_err());
+    let mut bytes = vec![0x81, 2];
+    bytes.extend([0, 0].repeat(257));
+    assert!(play::SetGameRuleC2s::decode(&mut bytes.as_slice()).is_err());
+}
+
+#[test]
+fn mod_list_limits_identifiers_before_adding_default_namespaces() {
+    use crate::custom_payload::ModList;
+
+    check::<ModList>(b"\x01\x03a:b\x01\x03c:d\x01v");
+    for (id, key, valid) in [(256, 64, true), (257, 64, false), (256, 65, false)] {
+        let mut bytes = vec![1, 0x80 | (id & 127) as u8, 2];
+        bytes.extend(vec![b'a'; id]);
+        bytes.extend([1, key as u8]);
+        bytes.extend(vec![b'b'; key]);
+        bytes.push(0);
+        assert_eq!(ModList::decode(&mut bytes.as_slice()).is_ok(), valid);
+    }
+}

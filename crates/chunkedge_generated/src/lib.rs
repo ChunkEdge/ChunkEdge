@@ -52,3 +52,7 @@ pub mod status_effects {
 pub mod command_argument_type {
     include!(concat!(env!("OUT_DIR"), "/command_argument_type.rs"));
 }
+
+pub mod game_rule {
+    include!(concat!(env!("OUT_DIR"), "/game_rule.rs"));
+}

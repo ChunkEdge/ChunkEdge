@@ -149,19 +149,19 @@ mod tests {
                 .unwrap()
         }
         let secret =
-            bytes::<32>("f83f39eff9ad771c8ab39c85081ae56f6debd335cf68208d0fd3ce2d8c80d06d");
+            bytes::<32>("7bb2f6a9fc1ca5b30ebf239fd58fda3decbb97d3707ab5892d71dac22d454770");
         let server = bytes::<44>(
-            "302a300506032b656e0321000909d8df7efb20219487998cd05201c71f9b60fcc512a5324bc916bd9f00c343",
+            "302a300506032b656e032100c866c840a41eebc2b8dc7a031554a76825043c1c6ef4291eb162d7b4dda50447",
         );
         let client = bytes::<44>(
-            "302a300506032b656e0321009d8e1f69d429c9cea252ac883aa38f8f1de693bdb502f2c03fe0899c1a843776",
+            "302a300506032b656e032100beea6baef844be67f45f530218f1e772243602e8f15ece36448ec2d26f19c163",
         );
         let signature =
-            bytes::<32>("9fce28c426ec517968bc6da06c78810bf7fe45ba7a66923527418a1bd71a996e");
-        let outbound = bytes::<16>("24b8bae1f705d6c7860673ee543968e5");
-        let inbound = bytes::<16>("f65a2235eef8900602e7c035e54c589f");
-        let outbound_iv = bytes::<16>("f677a6728fa7b65de0a27ba6e190ca7b");
-        let inbound_iv = bytes::<16>("e9f14fd3d97a81629d6bea9049e20585");
+            bytes::<32>("d32828220a683dee09282cca022c571a2fd4d56a411045a06d4e7e71aff4ade5");
+        let outbound = bytes::<16>("3ec3d47182f2cc05d1c5c38ecbd897e1");
+        let inbound = bytes::<16>("daee88e9fc35684aeb6076acf802222e");
+        let outbound_iv = bytes::<16>("d1a5476c1f8d2afbe9758d702537fa63");
+        let inbound_iv = bytes::<16>("e45b49dad60094aebfe263b1f2bc0d6c");
         let derive = |sig| {
             derive_session(
                 &secret,
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(session.inbound_iv, inbound_iv);
         assert_eq!(
             session.auth_digest,
-            "HSDBAU0E8D5B48VFRRJU2372GG16OU49V72S5T3M"
+            "CN1KVH4JD05D8GL8E10BN140NN218QBL8JNURTGH"
         );
         assert!(derive(&[0; 32]).is_err());
     }

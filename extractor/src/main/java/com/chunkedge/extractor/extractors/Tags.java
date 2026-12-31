@@ -4,9 +4,17 @@ import com.chunkedge.extractor.Main;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.util.List;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistrySynchronization;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.repository.ServerPacksSource;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.tags.TagLoader;
 
 public class Tags implements Main.Extractor {
 
@@ -29,27 +37,42 @@ public class Tags implements Main.Extractor {
         tagsJson.add("dynamic", dynamicGroups);
         tagsJson.add("static_groups", staticGroups);
 
-        // Like vanilla, omit registries without tags but keep named tags with no members.
-        RegistrySynchronization.networkSafeRegistries(server.registries())
-                .forEach(
-                        entry -> {
-                            boolean dynamic = RegistrySynchronization.isNetworkable(entry.key());
-                            var tags = serializeTags(entry.value(), dynamic);
-                            if (!tags.isEmpty()) {
-                                var groups = dynamic ? dynamicGroups : staticGroups;
-                                groups.add(entry.key().identifier().toString(), tags);
-                            }
-                        });
+        // Only the base pack defines vanilla tags, even if the extractor world enables experiments.
+        try (var vanilla =
+                new MultiPackResourceManager(
+                        PackType.SERVER_DATA,
+                        List.of(ServerPacksSource.createVanillaPackSource().fullResources()))) {
+            for (var entry :
+                    RegistrySynchronization.networkSafeRegistries(server.registries()).toList()) {
+                boolean dynamic = RegistrySynchronization.isNetworkable(entry.key());
+                var tags = serializeTags(entry.value(), dynamic, vanilla);
+                // Omit registries without tags but keep named tags with no members.
+                if (!tags.isEmpty()) {
+                    var groups = dynamic ? dynamicGroups : staticGroups;
+                    groups.add(entry.key().identifier().toString(), tags);
+                }
+            }
+        }
 
         return tagsJson;
     }
 
-    private static <T> JsonObject serializeTags(Registry<T> registry, boolean dynamic) {
+    private <T> JsonObject serializeTags(
+            Registry<T> registry, boolean dynamic, ResourceManager vanilla) {
+        // Fabric merges aliases in the live registry. Resolve the tag files directly so convention
+        // tags can reference vanilla tags without changing their members or order.
+        var loader =
+                new TagLoader<>(
+                        TagLoader.ElementLookup.fromFrozenRegistry(registry),
+                        Registries.tagsDirPath(registry.key()));
+        var definitions = loader.load(server.getResourceManager());
+        definitions.keySet().removeIf(id -> Identifier.DEFAULT_NAMESPACE.equals(id.getNamespace()));
+        definitions.putAll(loader.load(vanilla));
+
         var tags = new JsonObject();
-        registry.getTags()
+        loader.build(definitions)
                 .forEach(
-                        tag -> {
-                            var holders = tag.stream().toList();
+                        (id, holders) -> {
                             JsonArray entries = new JsonArray(holders.size());
                             for (var holder : holders) {
                                 if (!holder.isBound()) {
@@ -67,7 +90,7 @@ public class Tags implements Main.Extractor {
                                     entries.add(registry.getId(holder.value()));
                                 }
                             }
-                            tags.add(tag.key().location().toString(), entries);
+                            tags.add(id.toString(), entries);
                         });
         return tags;
     }

@@ -509,7 +509,7 @@ pub mod play {
     pub mod change_game_mode_c2s;
     pub use change_game_mode_c2s::ChangeGameModeC2s;
     pub mod set_game_rule_c2s;
-    pub use set_game_rule_c2s::{SetGameRuleC2s, SetGameRuleEntry};
+    pub use set_game_rule_c2s::{GameRule, SetGameRuleC2s, SetGameRuleEntry};
     pub mod spectator_action_c2s;
     pub use spectator_action_c2s::SpectatorActionC2s;
     pub mod custom_click_action_c2s;

@@ -44,6 +44,7 @@ public class Misc implements Main.Extractor {
     @Override
     public JsonElement extract() throws Exception {
         var miscJson = new JsonObject();
+        miscJson.add("game_rule", dynamicVariants(BuiltInRegistries.GAME_RULE));
 
         var entityTypeJson = new JsonObject();
         for (var type : BuiltInRegistries.ENTITY_TYPE) {

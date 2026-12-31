@@ -1,0 +1,20 @@
+{
+  "minecraft:dimension_type": {
+    "/default_clock": "minecraft:world_clock"
+  },
+  "minecraft:dispense_behavior": {
+    "/*/transformer": "minecraft:block_transformer"
+  },
+  "minecraft:enchantment": {
+    "/effects/minecraft:post_attack/*/effect/effects/*/damage_type": "minecraft:damage_type"
+  },
+  "minecraft:sulfur_cube_archetype": {
+    "/contact_damage/damage_type": "minecraft:damage_type"
+  },
+  "minecraft:test_instance": {
+    "/environment": "minecraft:test_environment"
+  },
+  "minecraft:timeline": {
+    "/clock": "minecraft:world_clock"
+  }
+}

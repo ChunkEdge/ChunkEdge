@@ -4,40 +4,33 @@ mod byte_channel;
 mod connect;
 mod legacy_ping;
 mod packet_io;
+mod session;
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::Context;
 pub use async_trait::async_trait;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use chunkedge_protocol::VarInt;
+use bytes::Bytes;
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::client_information_c2s::{
     ChatMode, DisplayedSkinParts, MainArm,
 };
 use chunkedge_protocol::text::IntoText;
 use chunkedge_server::client::{ClientBundle, ClientBundleArgs, Properties, SpawnClientsSet};
-use chunkedge_server::registry::biome::{Biome, BiomeId};
-use chunkedge_server::registry::dimension_type::{DimensionType, DimensionTypeId};
-use chunkedge_server::registry::{BiomeRegistry, DimensionTypeRegistry, Registry, TagsRegistry};
+use chunkedge_server::registry::{RegistryCodec, RegistrySet, TagsRegistry};
 use chunkedge_server::{
-    CompressionThreshold, Ident, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text,
-    entity::EntityManager,
+    CompressionThreshold, MINECRAFT_VERSION, PROTOCOL_VERSION, Server, Text, entity::EntityManager,
 };
-pub use connect::HandshakeData;
 use connect::do_accept_loop;
+pub use connect::{HandshakeData, VELOCITY_SUPPORTED_VERSION};
 use flume::{Receiver, Sender};
 pub use legacy_ping::{ServerListLegacyPingPayload, ServerListLegacyPingResponse};
-use rsa::RsaPrivateKey;
-use rsa::rand_core::OsRng;
-use rsa::traits::PublicKeyParts;
 use serde::Serialize;
 use tokio::net::UdpSocket;
 use tokio::runtime::{Handle, Runtime};
@@ -56,23 +49,6 @@ impl Plugin for NetworkPlugin {
     }
 }
 
-// World state required during a client's login process.
-#[allow(clippy::struct_field_names)]
-#[derive(SystemParam)]
-struct WorldLoginStateParam<'w> {
-    biome_registry: Res<'w, BiomeRegistry>,
-    dimension_registry: Res<'w, DimensionTypeRegistry>,
-    tag_registry: Res<'w, TagsRegistry>,
-}
-
-#[allow(clippy::struct_field_names)]
-#[derive(Debug, Clone)]
-pub(crate) struct WorldLoginState {
-    pub biome_registry: Registry<BiomeId, Biome>,
-    pub dimension_registry: Registry<DimensionTypeId, DimensionType>,
-    pub tag_registry: BTreeMap<Ident<String>, BTreeMap<Ident<String>, Vec<VarInt>>>,
-}
-
 fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     let threshold = app
         .world()
@@ -85,12 +61,6 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
         .get_resource_or_insert_with(NetworkSettings::default);
 
     let (new_clients_send, new_clients_recv) = flume::bounded(64);
-
-    let rsa_key = RsaPrivateKey::new(&mut OsRng, 1024)?;
-
-    let public_key_der =
-        rsa_der::public_key_to_der(&rsa_key.n().to_bytes_be(), &rsa_key.e().to_bytes_be())
-            .into_boxed_slice();
 
     #[allow(clippy::if_then_some_else_none)]
     let runtime = if settings.tokio_handle.is_none() {
@@ -105,6 +75,7 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     };
 
     let shared = SharedNetworkState(Arc::new(SharedNetworkStateInner {
+        tags_packet: RwLock::default(),
         callbacks: settings.callbacks.clone(),
         address: settings.address,
         incoming_byte_limit: settings.incoming_byte_limit,
@@ -121,31 +92,23 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
         _tokio_runtime: runtime,
         new_clients_send,
         new_clients_recv,
-        rsa_key,
-        public_key_der,
         http_client: reqwest::Client::new(),
     }));
 
     app.insert_resource(shared.clone());
 
     // System for starting the accept loop.
-    let start_accept_loop = move |shared: Res<SharedNetworkState>,
-                                  world_state: WorldLoginStateParam| {
+    let start_accept_loop = move |shared: Res<SharedNetworkState>, codec: Res<RegistryCodec>| {
+        let packets = connect::encode_registry_packets(&codec, shared.0.threshold)
+            .expect("failed to encode registry data for joining clients");
         let _guard = shared.0.tokio_handle.enter();
-        let world_login_state = WorldLoginState {
-            biome_registry: world_state.biome_registry.clone(),
-            dimension_registry: world_state.dimension_registry.clone(),
-            tag_registry: world_state.tag_registry.registries.clone(),
-        };
-
-        // Start accepting new connections.
-        tokio::spawn(do_accept_loop(shared.clone(), world_login_state));
+        tokio::spawn(do_accept_loop(shared.into_inner().clone(), packets));
     };
 
     let start_broadcast_to_lan_loop = move |shared: Res<SharedNetworkState>| {
         let _guard = shared.0.tokio_handle.enter();
 
-        tokio::spawn(do_broadcast_to_lan_loop(shared.clone()));
+        tokio::spawn(do_broadcast_to_lan_loop(shared.into_inner().clone()));
     };
 
     // System for spawning new clients.
@@ -164,7 +127,13 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
 
     // Start accepting connections in `PostStartup` to allow user startup code to
     // run first.
-    app.add_systems(PostStartup, start_accept_loop);
+    app.add_systems(
+        PostStartup,
+        (publish_configuration_tags, start_accept_loop)
+            .chain()
+            .after(RegistrySet),
+    );
+    app.add_systems(PostUpdate, publish_configuration_tags.after(RegistrySet));
 
     // Start the loop that will broadcast messages for the LAN discovery list.
     app.add_systems(PostStartup, start_broadcast_to_lan_loop);
@@ -173,6 +142,17 @@ fn build_plugin(app: &mut App) -> anyhow::Result<()> {
     app.add_systems(PreUpdate, spawn_new_clients.in_set(SpawnClientsSet));
 
     Ok(())
+}
+
+fn publish_configuration_tags(shared: Res<SharedNetworkState>, tags: Res<TagsRegistry>) {
+    if tags.is_changed() {
+        let packet = tags
+            .configuration_packet()
+            .map(Bytes::copy_from_slice)
+            .inspect_err(|err| error!("Failed to encode tags for joining clients: {err:#}"))
+            .ok();
+        *shared.0.tags_packet.write().unwrap() = packet;
+    }
 }
 
 #[derive(Resource, Clone)]
@@ -192,6 +172,8 @@ impl SharedNetworkState {
     }
 }
 struct SharedNetworkStateInner {
+    // Login tasks read the latest tags just before finishing configuration.
+    tags_packet: RwLock<Option<Bytes>>,
     callbacks: ErasedNetworkCallbacks,
     address: SocketAddr,
     incoming_byte_limit: usize,
@@ -213,11 +195,6 @@ struct SharedNetworkStateInner {
     new_clients_send: Sender<ClientBundleArgs>,
     /// Receiver for new clients past the login stage.
     new_clients_recv: Receiver<ClientBundleArgs>,
-    /// The RSA keypair used for encryption with clients.
-    rsa_key: RsaPrivateKey,
-    /// The public part of `rsa_key` encoded in DER, which is an ASN.1 format.
-    /// This is sent to clients during the authentication process.
-    public_key_der: Box<[u8]>,
     /// For session server requests.
     http_client: reqwest::Client,
 }
@@ -391,6 +368,7 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
             player_sample: vec![],
             description: "A ChunkEdge Server".into_text(),
             favicon_png: &[],
+            contact: None,
             version_name: MINECRAFT_VERSION.to_owned(),
             protocol: PROTOCOL_VERSION,
         }
@@ -410,8 +388,6 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
         remote_addr: SocketAddr,
         payload: ServerListLegacyPingPayload,
     ) -> ServerListLegacyPing {
-        #![allow(unused_variables)]
-
         let handshake_data = match payload {
             ServerListLegacyPingPayload::Pre1_7 {
                 protocol,
@@ -432,11 +408,10 @@ pub trait NetworkCallbacks: Send + Sync + 'static {
             ServerListPing::Respond {
                 online_players,
                 max_players,
-                player_sample,
                 description,
-                favicon_png,
                 version_name,
                 protocol,
+                ..
             } => ServerListLegacyPing::Respond(
                 ServerListLegacyPingResponse::new(protocol, online_players, max_players)
                     .version(version_name)
@@ -618,16 +593,17 @@ pub enum ConnectionMode {
     ///
     /// [BungeeCord]: https://www.spigotmc.org/wiki/bungeecord/
     /// [Waterfall]: https://github.com/PaperMC/Waterfall
-    /// [Velocity]: https://velocitypowered.com/
+    /// [Velocity]: https://papermc.io/software/velocity/
     BungeeCord,
     /// This mode is used when the server is behind a [Velocity] proxy
-    /// configured with the forwarding mode `modern`.
+    /// configured with the forwarding mode `modern`. The proxy must use
+    /// forwarding protocol version [`VELOCITY_SUPPORTED_VERSION`].
     ///
     /// All player data (username, UUID, and properties) is fetched from the
     /// proxy and all connections originating from outside Velocity are
     /// blocked.
     ///
-    /// [Velocity]: https://velocitypowered.com/
+    /// [Velocity]: https://papermc.io/software/velocity/
     Velocity {
         /// The secret key used to prevent connections from outside Velocity.
         /// The proxy and ChunkEdge must be configured to use the same secret
@@ -659,6 +635,8 @@ pub enum ServerListPing<'a> {
         ///
         /// No icon is used if the slice is empty.
         favicon_png: &'a [u8],
+        /// Optional public contact information for the server operator.
+        contact: Option<&'a str>,
         /// The version name of the server. Displayed when client is using a
         /// different protocol.
         ///

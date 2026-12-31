@@ -11,6 +11,23 @@ mod particle_type;
 mod sound;
 mod status_effects;
 
+/// Registry tables are indexed by raw ID, so validate the input in extraction order.
+fn registry_ids<T: Copy + Into<usize>>(
+    registry: &str,
+    ids: impl Iterator<Item = T>,
+) -> anyhow::Result<Vec<T>> {
+    ids.enumerate()
+        .map(|(expected, id)| {
+            let actual = id.into();
+            anyhow::ensure!(
+                actual == expected,
+                "expected {registry} ID {expected}, got {actual}"
+            );
+            Ok(id)
+        })
+        .collect()
+}
+
 pub fn main() -> anyhow::Result<()> {
     write_generated_file(attributes::build()?, "attributes.rs")?;
     write_generated_file(block::build()?, "block.rs")?;

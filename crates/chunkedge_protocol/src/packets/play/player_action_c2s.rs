@@ -19,6 +19,28 @@ pub enum PlayerAction {
     DropAllItems,
     DropItem,
     ReleaseUseItem,
+    /// Stops using the item without triggering its release action, such as firing a bow.
+    CancelUseItem,
     SwapItemWithOffhand,
     Stab,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_action_wire_ids() {
+        for (id, action) in [
+            (6, PlayerAction::ReleaseUseItem),
+            (7, PlayerAction::CancelUseItem),
+            (8, PlayerAction::SwapItemWithOffhand),
+            (9, PlayerAction::Stab),
+        ] {
+            assert_eq!(PlayerAction::decode(&mut &[id][..]).unwrap(), action);
+            let mut bytes = vec![];
+            action.encode(&mut bytes).unwrap();
+            assert_eq!(bytes, [id]);
+        }
+    }
 }

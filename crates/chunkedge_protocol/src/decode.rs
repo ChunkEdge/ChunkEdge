@@ -64,7 +64,7 @@ impl PacketDecoder {
             let data_len = VarInt::decode(&mut r)?.0;
 
             ensure!(
-                (0..MAX_PACKET_SIZE).contains(&data_len),
+                (0..=crate::MAX_UNCOMPRESSED_SIZE as i32).contains(&data_len),
                 "decompressed packet length of {data_len} is out of bounds"
             );
 
@@ -147,10 +147,10 @@ impl PacketDecoder {
     }
 
     #[cfg(feature = "encryption")]
-    pub fn enable_encryption(&mut self, key: &[u8; 16]) {
+    pub fn enable_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
         assert!(self.cipher.is_none(), "encryption is already enabled");
 
-        let mut cipher = Cipher::new_from_slices(key, key).expect("invalid key");
+        let mut cipher = Cipher::new_from_slices(key, iv).expect("invalid key");
 
         // Don't forget to decrypt the data we already have.
         Self::decrypt_bytes(&mut cipher, &mut self.buf);

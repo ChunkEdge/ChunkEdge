@@ -4,36 +4,35 @@ use anyhow::Context;
 use heck::ToPascalCase;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
-#[derive(Deserialize)]
-struct ExtractedEntity {
-    fields: Vec<ExtractedField>,
-}
+use super::{Entities, Metadata};
 
-#[derive(Deserialize)]
-struct ExtractedField {
-    #[serde(rename = "type")]
-    kind: String,
-    default_value: JsonValue,
-}
-
-pub(super) fn build() -> anyhow::Result<TokenStream> {
-    let misc: BTreeMap<String, BTreeMap<String, i32>> =
-        serde_json::from_str(chunkedge_generated::extracted::MISC_JSON)?;
-    let enum_keys: BTreeSet<_> = misc
-        .keys()
-        .filter(|name| metadata_enum_name(name).is_some())
-        .cloned()
-        .collect();
-    let defaults = extracted_defaults(&enum_keys)?;
+pub(super) fn build(metadata: &Metadata, entities: &Entities) -> anyhow::Result<TokenStream> {
+    let enums = metadata
+        .enums
+        .iter()
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "villager_type" | "villager_profession" | "humanoid_arm" | "pose"
+            ) || name.ends_with("_state")
+        })
+        .chain(
+            metadata
+                .tracked_registries
+                .iter()
+                .filter(|(name, _)| name.as_str() != "painting_variant"),
+        )
+        .collect::<BTreeMap<_, _>>();
+    let enum_keys = enums.keys().map(|name| name.as_str()).collect();
+    let defaults = extracted_defaults(entities, &enum_keys)?;
     let mut output = TokenStream::new();
 
-    for (registry_name, entries) in &misc {
-        let Some(rust_name) = metadata_enum_name(registry_name) else {
-            continue;
-        };
+    let mut fields = Vec::new();
+    let mut initializers = Vec::new();
+    for (registry_name, entries) in enums {
+        let rust_name = registry_name.to_pascal_case();
         let default_name = defaults
             .get(registry_name)
             .with_context(|| format!("missing default for {registry_name} in entities.json"))?;
@@ -43,6 +42,7 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         let mut names = BTreeSet::new();
         let mut ids = BTreeSet::new();
         let mut variants = Vec::new();
+        let mut registry_names = Vec::new();
         let mut found_default = false;
 
         for (name, id) in sorted {
@@ -57,6 +57,8 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
             );
 
             let variant = format_ident!("{rust_variant}");
+            let key = format!("minecraft:{local_name}");
+            registry_names.push(key);
             let is_default = local_name == default_name;
             found_default |= is_default;
             let default = is_default.then(|| quote!(#[default]));
@@ -73,6 +75,25 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         );
 
         let enum_name = format_ident!("{rust_name}");
+        if metadata.tracked_registries.contains_key(registry_name) {
+            let registry = format!("minecraft:{registry_name}");
+            let field = format_ident!("{registry_name}");
+            let count = registry_names.len();
+            anyhow::ensure!(
+                ids.iter().copied().eq(0..count as i32),
+                "non-contiguous IDs for {registry}"
+            );
+            fields.push(quote!(#field: [VarInt; #count],));
+            initializers
+                .push(quote!(#field: resolve_ids(codec, #registry, [#(#registry_names,)*]),));
+            output.extend(quote! {
+                impl #enum_name {
+                    fn network_value(self, tables: &VariantTables) -> VarInt {
+                        tables.#field[self as usize]
+                    }
+                }
+            });
+        }
         output.extend(quote! {
             #[repr(i32)]
             #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Debug, Encode, Decode)]
@@ -82,29 +103,35 @@ pub(super) fn build() -> anyhow::Result<TokenStream> {
         });
     }
 
+    output.extend(quote! {
+        #[derive(Resource)]
+        struct VariantTables {
+            #(#fields)*
+            painting_ids: [VarInt; PaintingVariant::ALL.len()],
+            painting_sizes: Vec<chunkedge_math::UVec3>,
+        }
+
+        impl VariantTables {
+            fn new(codec: Option<&RegistryCodec>) -> Self {
+                Self {
+                    #(#initializers)*
+                    painting_ids: resolve_ids(codec, "minecraft:painting_variant", PaintingVariant::NAMES),
+                    painting_sizes: hitbox::painting_sizes(codec),
+                }
+            }
+        }
+    });
     Ok(output)
 }
 
-fn metadata_enum_name(registry_name: &str) -> Option<String> {
-    match registry_name {
-        "villager_type" | "villager_profession" | "humanoid_arm" | "pose" => {
-            Some(registry_name.to_pascal_case())
-        }
-        "painting_variant" => None, // Generated together with painting dimensions.
-        name if name.ends_with("_variant") || name.ends_with("_state") => {
-            Some(name.to_pascal_case())
-        }
-        _ => None,
-    }
-}
-
-fn extracted_defaults(enum_keys: &BTreeSet<String>) -> anyhow::Result<BTreeMap<String, String>> {
-    let entities: BTreeMap<String, ExtractedEntity> =
-        serde_json::from_str(include_str!("../extracted/entities.json"))?;
+fn extracted_defaults(
+    entities: &Entities,
+    enum_keys: &BTreeSet<&str>,
+) -> anyhow::Result<BTreeMap<String, String>> {
     let mut defaults = BTreeMap::new();
 
     for (entity_name, entity) in entities {
-        for field in entity.fields {
+        for field in &entity.fields {
             if field.kind == "villager_data" {
                 for (registry_name, field_name) in [
                     ("villager_type", "type"),
@@ -119,7 +146,7 @@ fn extracted_defaults(enum_keys: &BTreeSet<String>) -> anyhow::Result<BTreeMap<S
                         })?;
                     record_default(&mut defaults, registry_name, value)?;
                 }
-            } else if enum_keys.contains(&field.kind) {
+            } else if enum_keys.contains(field.kind.as_str()) {
                 let value = field.default_value.as_str().with_context(|| {
                     format!("non-string {} default in {entity_name}", field.kind)
                 })?;

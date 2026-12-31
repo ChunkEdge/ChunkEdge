@@ -22,6 +22,7 @@ const SPAWN_POS: DVec3 = DVec3::new(
 pub fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
+        .add_systems(PreStartup, configure_registries.in_set(RegistrySetup))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -37,16 +38,18 @@ pub fn main() {
         .run();
 }
 
+fn configure_registries(mut biomes: ResMut<StartupBiomes>) {
+    for (_, biome) in biomes.iter_mut() {
+        biome.effects.grass_color = Some(0x00ff00);
+    }
+}
+
 fn setup(
     mut commands: Commands,
     server: Res<Server>,
-    dimensions: ResMut<DimensionTypeRegistry>,
-    mut biomes: ResMut<BiomeRegistry>,
+    dimensions: Res<DimensionTypeRegistry>,
+    biomes: Res<BiomeRegistry>,
 ) {
-    for (_, _, biome) in biomes.iter_mut() {
-        biome.effects.grass_color = Some(0x00ff00);
-    }
-
     let mut layer = LayerBundle::new(ident!("overworld"), &dimensions, &biomes, &server);
 
     for z in -10..10 {

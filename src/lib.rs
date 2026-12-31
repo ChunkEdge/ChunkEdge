@@ -96,8 +96,6 @@ pub use chunkedge_server::*;
 pub use chunkedge_weather as weather;
 #[cfg(feature = "world_border")]
 pub use chunkedge_world_border as world_border;
-use registry::biome::BiomePlugin;
-use registry::dimension_type::DimensionTypePlugin;
 
 /// Contains the most frequently used items in ChunkEdge projects.
 ///
@@ -136,6 +134,9 @@ pub mod prelude {
     pub use chunkedge_player_list::{PlayerList, PlayerListEntry};
     pub use chunkedge_registry::biome::{Biome, BiomeId, BiomeRegistry};
     pub use chunkedge_registry::dimension_type::{DimensionType, DimensionTypeRegistry};
+    pub use chunkedge_registry::{
+        RegistrySetup, StartupBiomes, StartupCodec, StartupDimensionTypes, StartupTags,
+    };
     pub use chunkedge_server::action::{DiggingMessage, DiggingState};
     pub use chunkedge_server::block::{BlockKind, BlockState, PropName, PropValue};
     pub use chunkedge_server::client::{
@@ -194,8 +195,6 @@ impl PluginGroup for DefaultPlugins {
         let mut group = PluginGroupBuilder::start::<Self>()
             .add(ServerPlugin)
             .add(RegistryPlugin)
-            .add(BiomePlugin)
-            .add(DimensionTypePlugin)
             .add(EntityPlugin)
             .add(HitboxPlugin)
             .add(LayerPlugin)

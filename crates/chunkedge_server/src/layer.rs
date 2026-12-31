@@ -13,11 +13,43 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 pub use chunk::ChunkLayer;
 use chunkedge_entity::{InitEntitiesSet, UpdateTrackedDataSet};
-use chunkedge_protocol::encode::WritePacket;
+use chunkedge_protocol::encode::{PacketWriter, WritePacket};
 use chunkedge_protocol::{BlockPos, ChunkPos, Ident};
 use chunkedge_registry::{BiomeRegistry, DimensionTypeRegistry};
 use chunkedge_server_common::Server;
 pub use entity::EntityLayer;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Sphere {
+    center: BlockPos,
+    radius: u32,
+    except: Option<Entity>,
+}
+
+impl Sphere {
+    fn chunk_bounds(self) -> (ChunkPos, ChunkPos) {
+        let min = |v: i32| v.saturating_sub_unsigned(self.radius).div_euclid(16);
+        let max = |v: i32| v.saturating_add_unsigned(self.radius).div_euclid(16);
+        (
+            ChunkPos::new(min(self.center.x), min(self.center.z)),
+            ChunkPos::new(max(self.center.x), max(self.center.z)),
+        )
+    }
+
+    pub(crate) fn includes(self, entity: Entity, pos: BlockPos) -> bool {
+        if self.except == Some(entity) {
+            return false;
+        }
+        let center = self.center;
+        let dx = u64::from(center.x.abs_diff(pos.x));
+        let dy = u64::from(center.y.abs_diff(pos.y));
+        let dz = u64::from(center.z.abs_diff(pos.z));
+        dx.pow(2)
+            .saturating_add(dy.pow(2))
+            .saturating_add(dz.pow(2))
+            <= u64::from(self.radius).pow(2)
+    }
+}
 
 pub struct LayerPlugin;
 
@@ -49,70 +81,96 @@ impl Plugin for LayerPlugin {
     }
 }
 
-/// Common functionality for layers. Notable implementors are [`ChunkLayer`] and
-/// [`EntityLayer`].
-///
-/// Layers support sending packets to viewers of the layer under various
-/// conditions. These are the "packet writers" exposed by this trait.
-///
-/// Layers themselves implement the [`WritePacket`] trait. Writing directly to a
-/// layer will send packets to all viewers unconditionally.
+/// Selects which viewers of a layer receive a packet.
+#[derive(Clone, Copy, Debug)]
+pub enum Recipients {
+    /// All viewers of the layer.
+    Global,
+    /// Viewers who have this chunk in view.
+    View(ChunkPos),
+    /// Viewers within an inclusive radius in blocks, even when the center is outside their view.
+    Radius { center: BlockPos, radius: u32 },
+}
+
+/// A packet writer scoped to a layer's selected viewers.
+pub struct LayerWriter<'a, L: ?Sized> {
+    layer: &'a mut L,
+    recipients: Recipients,
+    except: Option<Entity>,
+}
+
+impl<L: Layer + ?Sized> WritePacket for LayerWriter<'_, L> {
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.layer.with_recipients(self.recipients, self.except, f)
+    }
+}
+
+/// Both [`ChunkLayer`] and [`EntityLayer`] broadcast to all viewers by default.
+/// Use the writer methods to restrict a broadcast to specific recipients.
 pub trait Layer: WritePacket {
-    /// Packet writer returned by [`except_writer`](Self::except_writer).
-    type ExceptWriter<'a>: WritePacket
-    where
-        Self: 'a;
+    /// Stages a batch of packets for the selected viewers.
+    fn with_recipients<R>(
+        &mut self,
+        recipients: Recipients,
+        except: Option<Entity>,
+        f: impl FnOnce(&mut PacketWriter<'_>) -> R,
+    ) -> R;
 
-    /// Packet writer returned by [`view_writer`](Self::ViewWriter).
-    type ViewWriter<'a>: WritePacket
-    where
-        Self: 'a;
+    /// Returns a writer for the selected viewers, optionally excluding one client.
+    fn writer(&mut self, recipients: Recipients, except: Option<Entity>) -> LayerWriter<'_, Self> {
+        LayerWriter {
+            layer: self,
+            recipients,
+            except,
+        }
+    }
 
-    /// Packet writer returned by
-    /// [`view_except_writer`](Self::ViewExceptWriter).
-    type ViewExceptWriter<'a>: WritePacket
-    where
-        Self: 'a;
+    /// Sends to every viewer except the given client.
+    fn except_writer(&mut self, except: Entity) -> LayerWriter<'_, Self> {
+        self.writer(Recipients::Global, Some(except))
+    }
 
-    /// Packet writer returned by [`radius_writer`](Self::radius_writer).
-    type RadiusWriter<'a>: WritePacket
-    where
-        Self: 'a;
+    /// Sends to viewers who have the chunk in view.
+    fn view_writer(&mut self, pos: impl Into<ChunkPos>) -> LayerWriter<'_, Self> {
+        self.writer(Recipients::View(pos.into()), None)
+    }
 
-    /// Packet writer returned by
-    /// [`radius_except_writer`](Self::radius_except_writer).
-    type RadiusExceptWriter<'a>: WritePacket
-    where
-        Self: 'a;
-
-    /// Returns a packet writer which sends packets to all viewers not
-    /// identified by `except`.
-    fn except_writer(&mut self, except: Entity) -> Self::ExceptWriter<'_>;
-
-    /// Returns a packet writer which sends packets to viewers in view of
-    /// the chunk position `pos`.
-    fn view_writer(&mut self, pos: impl Into<ChunkPos>) -> Self::ViewWriter<'_>;
-
-    /// Returns a packet writer which sends packets to viewers in
-    /// view of the chunk position `pos` and not identified by `except`.
+    /// Sends to viewers who have the chunk in view, excluding the given client.
     fn view_except_writer(
         &mut self,
         pos: impl Into<ChunkPos>,
         except: Entity,
-    ) -> Self::ViewExceptWriter<'_>;
+    ) -> LayerWriter<'_, Self> {
+        self.writer(Recipients::View(pos.into()), Some(except))
+    }
 
-    /// Returns a packet writer which sends packets to viewers within `radius`
-    /// blocks of the block position `pos`.
-    fn radius_writer(&mut self, pos: impl Into<BlockPos>, radius: u32) -> Self::RadiusWriter<'_>;
+    /// Sends to viewers within `radius` blocks of `center`, including the boundary.
+    /// The center can be outside the viewer's chunk view.
+    fn radius_writer(&mut self, center: impl Into<BlockPos>, radius: u32) -> LayerWriter<'_, Self> {
+        self.writer(
+            Recipients::Radius {
+                center: center.into(),
+                radius,
+            },
+            None,
+        )
+    }
 
-    /// Returns a packet writer which sends packets to viewers within `radius`
-    /// blocks of the block position `pos` and not identified by `except`.
+    /// Like [`Self::radius_writer`], excluding the given client.
     fn radius_except_writer(
         &mut self,
-        pos: impl Into<BlockPos>,
+        center: impl Into<BlockPos>,
         radius: u32,
         except: Entity,
-    ) -> Self::RadiusExceptWriter<'_>;
+    ) -> LayerWriter<'_, Self> {
+        self.writer(
+            Recipients::Radius {
+                center: center.into(),
+                radius,
+            },
+            Some(except),
+        )
+    }
 }
 
 /// Convenience [`Bundle`] for spawning a layer entity with both [`ChunkLayer`]

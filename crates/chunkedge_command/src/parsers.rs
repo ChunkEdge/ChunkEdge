@@ -189,6 +189,26 @@ pub enum AbsoluteOrRelative<T> {
     Relative(T), // current value + T
 }
 
+fn parse_horizontal_coordinate(
+    input: &mut ParseInput,
+    center_correct: bool,
+) -> Result<AbsoluteOrRelative<f64>, CommandArgParseError> {
+    input.skip_whitespace();
+    // Only the original spelling distinguishes a block coordinate (10) from 10.0.
+    let token = input.peek_word();
+    let mut coordinate = AbsoluteOrRelative::<f64>::parse_arg(input)?;
+    if center_correct
+        && let AbsoluteOrRelative::Absolute(value) = &mut coordinate
+        && token
+            .trim_start_matches(['-', '+'])
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+    {
+        *value += 0.5;
+    }
+    Ok(coordinate)
+}
+
 impl<T> AbsoluteOrRelative<T>
 where
     T: Add<Output = T> + Copy,

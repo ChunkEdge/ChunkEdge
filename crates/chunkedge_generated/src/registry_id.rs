@@ -22,3 +22,12 @@ impl From<i32> for RegistryId {
         RegistryId::new(id)
     }
 }
+
+// Slice::get is not const yet. Check the full ID before converting it to an index.
+pub(crate) const fn lookup<T: Copy>(entries: &[T], id: u32) -> Option<T> {
+    if id < entries.len() as u32 {
+        Some(entries[id as usize])
+    } else {
+        None
+    }
+}

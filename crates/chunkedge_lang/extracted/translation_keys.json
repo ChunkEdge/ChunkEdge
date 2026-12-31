@@ -88,10 +88,6 @@
     "key": "advMode.type"
   },
   {
-    "english_translation": "Unknown advancement: %s",
-    "key": "advancement.advancementNotFound"
-  },
-  {
     "english_translation": "Discover every biome",
     "key": "advancements.adventure.adventuring_time.description"
   },
@@ -452,6 +448,14 @@
     "key": "advancements.adventure.walk_on_powder_snow_with_leather_boots.title"
   },
   {
+    "english_translation": "Kill a Frostbite using an Ice Ball",
+    "key": "advancements.adventure.what_goes_around_comes_around.description"
+  },
+  {
+    "english_translation": "What Goes Around Comes Around",
+    "key": "advancements.adventure.what_goes_around_comes_around.title"
+  },
+  {
     "english_translation": "Use a Wind Charge to launch yourself upward 8 blocks",
     "key": "advancements.adventure.who_needs_rockets.description"
   },
@@ -764,7 +768,7 @@
     "key": "advancements.husbandry.uh_oh.description"
   },
   {
-    "english_translation": "Uh Oh",
+    "english_translation": "Uh-Oh",
     "key": "advancements.husbandry.uh_oh.title"
   },
   {
@@ -844,7 +848,7 @@
     "key": "advancements.nether.distract_piglin.description"
   },
   {
-    "english_translation": "Oh Shiny",
+    "english_translation": "Oooh, Shiny!",
     "key": "advancements.nether.distract_piglin.title"
   },
   {
@@ -1124,7 +1128,7 @@
     "key": "advancements.toast.task"
   },
   {
-    "english_translation": "Invalid entity anchor position %s",
+    "english_translation": "Invalid entity anchor position '%s'",
     "key": "argument.anchor.invalid"
   },
   {
@@ -1168,7 +1172,7 @@
     "key": "argument.color.invalid"
   },
   {
-    "english_translation": "Invalid chat component: %s",
+    "english_translation": "Invalid chat component '%s'",
     "key": "argument.component.invalid"
   },
   {
@@ -1376,7 +1380,7 @@
     "key": "argument.float.low"
   },
   {
-    "english_translation": "Unknown game mode: %s",
+    "english_translation": "Unknown game mode '%s'",
     "key": "argument.gamemode.invalid"
   },
   {
@@ -1388,7 +1392,7 @@
     "key": "argument.id.invalid"
   },
   {
-    "english_translation": "Unknown ID: %s",
+    "english_translation": "Unknown ID '%s'",
     "key": "argument.id.unknown"
   },
   {
@@ -1446,6 +1450,10 @@
   {
     "english_translation": "Unexpected trailing data",
     "key": "argument.nbt.trailing"
+  },
+  {
+    "english_translation": "Failed to match pattern argument",
+    "key": "argument.pattern.not_matched"
   },
   {
     "english_translation": "Only players may be affected by this command, but the provided selector includes entities",
@@ -1508,6 +1516,10 @@
     "key": "argument.resource.not_found"
   },
   {
+    "english_translation": "Argument validation failed, see log file for details",
+    "key": "argument.resource.validation_failed"
+  },
+  {
     "english_translation": "Failed to parse structure: %s",
     "key": "argument.resource_or_id.failed_to_parse"
   },
@@ -1540,16 +1552,20 @@
     "key": "argument.scoreboardDisplaySlot.invalid"
   },
   {
-    "english_translation": "Invalid style: %s",
+    "english_translation": "Invalid style '%s'",
     "key": "argument.style.invalid"
   },
   {
-    "english_translation": "Unknown swing animation type: %s",
+    "english_translation": "Unknown swing animation type '%s'",
     "key": "argument.swing_animation.invalid"
   },
   {
     "english_translation": "Invalid unit",
     "key": "argument.time.invalid_unit"
+  },
+  {
+    "english_translation": "The tick count must not be greater than %s: found %s",
+    "key": "argument.time.tick_count_too_high"
   },
   {
     "english_translation": "The tick count must not be less than %s: found %s",
@@ -1572,7 +1588,7 @@
     "key": "arguments.function.tag.unknown"
   },
   {
-    "english_translation": "Unknown function %s",
+    "english_translation": "Unknown function '%s'",
     "key": "arguments.function.unknown"
   },
   {
@@ -1946,6 +1962,10 @@
   {
     "english_translation": "Grove",
     "key": "biome.minecraft.grove"
+  },
+  {
+    "english_translation": "Ice Caves",
+    "key": "biome.minecraft.ice_caves"
   },
   {
     "english_translation": "Ice Spikes",
@@ -5428,6 +5448,10 @@
     "key": "block.minecraft.bricks"
   },
   {
+    "english_translation": "Brittle Ice",
+    "key": "block.minecraft.brittle_ice"
+  },
+  {
     "english_translation": "Brown Banner",
     "key": "block.minecraft.brown_banner"
   },
@@ -5546,6 +5570,22 @@
   {
     "english_translation": "Calcite",
     "key": "block.minecraft.calcite"
+  },
+  {
+    "english_translation": "Calcite Pillar",
+    "key": "block.minecraft.calcite_pillar"
+  },
+  {
+    "english_translation": "Calcite Slab",
+    "key": "block.minecraft.calcite_slab"
+  },
+  {
+    "english_translation": "Calcite Stairs",
+    "key": "block.minecraft.calcite_stairs"
+  },
+  {
+    "english_translation": "Calcite Wall",
+    "key": "block.minecraft.calcite_wall"
   },
   {
     "english_translation": "Calibrated Sculk Sensor",
@@ -5700,6 +5740,10 @@
     "key": "block.minecraft.chiseled_nether_bricks"
   },
   {
+    "english_translation": "Chiseled Packed Ice",
+    "key": "block.minecraft.chiseled_packed_ice"
+  },
+  {
     "english_translation": "Chiseled Polished Blackstone",
     "key": "block.minecraft.chiseled_polished_blackstone"
   },
@@ -5718,6 +5762,10 @@
   {
     "english_translation": "Chiseled Sandstone",
     "key": "block.minecraft.chiseled_sandstone"
+  },
+  {
+    "english_translation": "Chiseled Soulshale",
+    "key": "block.minecraft.chiseled_soulshale"
   },
   {
     "english_translation": "Chiseled Stone Bricks",
@@ -6860,6 +6908,14 @@
     "key": "block.minecraft.ice"
   },
   {
+    "english_translation": "Ice Crystal",
+    "key": "block.minecraft.ice_crystal"
+  },
+  {
+    "english_translation": "Icicle",
+    "key": "block.minecraft.icicle"
+  },
+  {
     "english_translation": "Infested Chiseled Stone Bricks",
     "key": "block.minecraft.infested_chiseled_stone_bricks"
   },
@@ -7812,6 +7868,22 @@
     "key": "block.minecraft.packed_ice"
   },
   {
+    "english_translation": "Packed Ice Brick Slab",
+    "key": "block.minecraft.packed_ice_brick_slab"
+  },
+  {
+    "english_translation": "Packed Ice Brick Stairs",
+    "key": "block.minecraft.packed_ice_brick_stairs"
+  },
+  {
+    "english_translation": "Packed Ice Brick Wall",
+    "key": "block.minecraft.packed_ice_brick_wall"
+  },
+  {
+    "english_translation": "Packed Ice Bricks",
+    "key": "block.minecraft.packed_ice_bricks"
+  },
+  {
     "english_translation": "Packed Mud",
     "key": "block.minecraft.packed_mud"
   },
@@ -8086,6 +8158,38 @@
   {
     "english_translation": "Polished Blackstone Wall",
     "key": "block.minecraft.polished_blackstone_wall"
+  },
+  {
+    "english_translation": "Polished Calcite",
+    "key": "block.minecraft.polished_calcite"
+  },
+  {
+    "english_translation": "Polished Calcite Brick Slab",
+    "key": "block.minecraft.polished_calcite_brick_slab"
+  },
+  {
+    "english_translation": "Polished Calcite Brick Stairs",
+    "key": "block.minecraft.polished_calcite_brick_stairs"
+  },
+  {
+    "english_translation": "Polished Calcite Brick Wall",
+    "key": "block.minecraft.polished_calcite_brick_wall"
+  },
+  {
+    "english_translation": "Polished Calcite Bricks",
+    "key": "block.minecraft.polished_calcite_bricks"
+  },
+  {
+    "english_translation": "Polished Calcite Slab",
+    "key": "block.minecraft.polished_calcite_slab"
+  },
+  {
+    "english_translation": "Polished Calcite Stairs",
+    "key": "block.minecraft.polished_calcite_stairs"
+  },
+  {
+    "english_translation": "Polished Calcite Wall",
+    "key": "block.minecraft.polished_calcite_wall"
   },
   {
     "english_translation": "Polished Cinnabar",
@@ -8946,6 +9050,22 @@
   {
     "english_translation": "Snow Block",
     "key": "block.minecraft.snow_block"
+  },
+  {
+    "english_translation": "Snow Brick Slab",
+    "key": "block.minecraft.snow_brick_slab"
+  },
+  {
+    "english_translation": "Snow Brick Stairs",
+    "key": "block.minecraft.snow_brick_stairs"
+  },
+  {
+    "english_translation": "Snow Brick Wall",
+    "key": "block.minecraft.snow_brick_wall"
+  },
+  {
+    "english_translation": "Snow Bricks",
+    "key": "block.minecraft.snow_bricks"
   },
   {
     "english_translation": "Soul Campfire",
@@ -10096,7 +10216,7 @@
     "key": "chat.copy"
   },
   {
-    "english_translation": "Click to Copy to Clipboard",
+    "english_translation": "Click to copy to clipboard",
     "key": "chat.copy.click"
   },
   {
@@ -10164,7 +10284,7 @@
     "key": "chat.queue"
   },
   {
-    "english_translation": "Click to display next message",
+    "english_translation": "Click to display the next message",
     "key": "chat.queue.tooltip"
   },
   {
@@ -10248,7 +10368,7 @@
     "key": "chat_restriction.chat_disabled_by_options"
   },
   {
-    "english_translation": "Go to the Chat Settings screen",
+    "english_translation": "Go to the Chat Settings Screen",
     "key": "chat_restriction.chat_disabled_by_options.action"
   },
   {
@@ -10284,7 +10404,15 @@
     "key": "chat_screen.restricted.narration"
   },
   {
-    "english_translation": "Chat screen",
+    "english_translation": "You can only see friends' chat. Click this message for details.",
+    "key": "chat_screen.restricted_friends_only"
+  },
+  {
+    "english_translation": "You can only see messages from friends. Go to the Restrictions screen in World Options for more information.",
+    "key": "chat_screen.restricted_friends_only.narration"
+  },
+  {
+    "english_translation": "Chat Screen",
     "key": "chat_screen.title"
   },
   {
@@ -10384,30 +10512,6 @@
     "key": "color.minecraft.yellow"
   },
   {
-    "english_translation": "%s returned value %s",
-    "key": "command.compute.result.named.exact"
-  },
-  {
-    "english_translation": "%s returned invalid value (%s)",
-    "key": "command.compute.result.named.invalid"
-  },
-  {
-    "english_translation": "%s returned value %s (rounded to %s)",
-    "key": "command.compute.result.named.rounded"
-  },
-  {
-    "english_translation": "Number provider returned value %s",
-    "key": "command.compute.result.unnamed.exact"
-  },
-  {
-    "english_translation": "Number provider returned invalid value (%s)",
-    "key": "command.compute.result.unnamed.invalid"
-  },
-  {
-    "english_translation": "Number provider returned value %s (rounded to %s)",
-    "key": "command.compute.result.unnamed.rounded"
-  },
-  {
     "english_translation": "<--[HERE]",
     "key": "command.context.here"
   },
@@ -10432,7 +10536,7 @@
     "key": "command.forkLimit"
   },
   {
-    "english_translation": "Trailing data found: %s",
+    "english_translation": "Trailing data found '%s'",
     "key": "command.trailing_data"
   },
   {
@@ -10776,6 +10880,30 @@
     "key": "commands.clone.toobig"
   },
   {
+    "english_translation": "%s returned value %s",
+    "key": "commands.compute.result.named.exact"
+  },
+  {
+    "english_translation": "%s returned an invalid value (%s)",
+    "key": "commands.compute.result.named.invalid"
+  },
+  {
+    "english_translation": "%s returned value %s (rounded to %s)",
+    "key": "commands.compute.result.named.rounded"
+  },
+  {
+    "english_translation": "Number provider returned value %s",
+    "key": "commands.compute.result.unnamed.exact"
+  },
+  {
+    "english_translation": "Number provider returned an invalid value (%s)",
+    "key": "commands.compute.result.unnamed.invalid"
+  },
+  {
+    "english_translation": "Number provider returned value %s (rounded to %s)",
+    "key": "commands.compute.result.unnamed.rounded"
+  },
+  {
     "english_translation": "Target is invulnerable to the given damage type",
     "key": "commands.damage.invulnerable"
   },
@@ -10844,11 +10972,11 @@
     "key": "commands.data.modify.expected_value"
   },
   {
-    "english_translation": "Invalid list index: %s",
+    "english_translation": "Invalid list index '%s'",
     "key": "commands.data.modify.invalid_index"
   },
   {
-    "english_translation": "Invalid substring indices: %s to %s",
+    "english_translation": "Invalid substring indices '%s' to '%s'",
     "key": "commands.data.modify.invalid_substring"
   },
   {
@@ -11048,28 +11176,40 @@
     "key": "commands.effect.clear.everything.success.single"
   },
   {
-    "english_translation": "Target doesn't have the requested effect",
-    "key": "commands.effect.clear.specific.failed"
+    "english_translation": "%s targets don't have the requested effect(s)",
+    "key": "commands.effect.clear.specific.failed.multiple"
   },
   {
-    "english_translation": "Removed effect %s from %s targets",
+    "english_translation": "%s doesn't have the requested effect(s)",
+    "key": "commands.effect.clear.specific.failed.single"
+  },
+  {
+    "english_translation": "Removed %s effect(s) from %s targets",
     "key": "commands.effect.clear.specific.success.multiple"
   },
   {
-    "english_translation": "Removed effect %s from %s",
+    "english_translation": "Removed %s effect(s) from %s",
     "key": "commands.effect.clear.specific.success.single"
   },
   {
-    "english_translation": "Unable to apply this effect (target is either immune to effects, or has something stronger)",
-    "key": "commands.effect.give.failed"
+    "english_translation": "Unable to apply %s effect(s) (%s targets are either immune to effects, or have something stronger)",
+    "key": "commands.effect.give.failed.multiple"
   },
   {
-    "english_translation": "Applied effect %s to %s targets",
+    "english_translation": "Unable to apply %s effect(s) (%s is either immune to effects, or has something stronger)",
+    "key": "commands.effect.give.failed.single"
+  },
+  {
+    "english_translation": "Applied %s effect(s) to %s targets",
     "key": "commands.effect.give.success.multiple"
   },
   {
-    "english_translation": "Applied effect %s to %s",
+    "english_translation": "Applied %s effect(s) to %s",
     "key": "commands.effect.give.success.single"
+  },
+  {
+    "english_translation": "No effects were provided",
+    "key": "commands.effect.no_effects"
   },
   {
     "english_translation": "Nothing changed. Targets either have no item in their hands or the enchantment could not be applied",
@@ -11288,7 +11428,7 @@
     "key": "commands.forceload.toobig"
   },
   {
-    "english_translation": "Invalid argument type: %s. Expected Compound",
+    "english_translation": "Invalid argument type '%s'. Expected Compound",
     "key": "commands.function.error.argument_not_compound"
   },
   {
@@ -11302,6 +11442,10 @@
   {
     "english_translation": "While instantiating macro %s: Command '%s' caused error: %s",
     "key": "commands.function.error.parse"
+  },
+  {
+    "english_translation": "While instantiating macro %s: Some commands failed validation: %s",
+    "key": "commands.function.error.validation"
   },
   {
     "english_translation": "Failed to instantiate function %s: %s",
@@ -11400,7 +11544,7 @@
     "key": "commands.item.source.no_such_slot"
   },
   {
-    "english_translation": "The source does not have specified slots",
+    "english_translation": "The source does not have the specified slots",
     "key": "commands.item.source.no_such_slot.unnamed"
   },
   {
@@ -11408,11 +11552,11 @@
     "key": "commands.item.source.not_a_container"
   },
   {
-    "english_translation": "No targets accepted items into specified slots",
+    "english_translation": "No targets accepted items into the specified slots",
     "key": "commands.item.target.failed"
   },
   {
-    "english_translation": "No targets accepted item %s into specified slots",
+    "english_translation": "No targets accepted item %s into the specified slots",
     "key": "commands.item.target.failed.known_item"
   },
   {
@@ -11420,7 +11564,7 @@
     "key": "commands.item.target.no_such_slot"
   },
   {
-    "english_translation": "The target does not have specified slots",
+    "english_translation": "The target does not have the specified slots",
     "key": "commands.item.target.no_such_slot.unnamed"
   },
   {
@@ -11486,10 +11630,6 @@
   {
     "english_translation": "The nearest %s is at %s (%s blocks away)",
     "key": "commands.locate.poi.success"
-  },
-  {
-    "english_translation": "There is no structure with type \"%s\"",
-    "key": "commands.locate.structure.invalid"
   },
   {
     "english_translation": "Could not find a structure of type \"%s\" nearby",
@@ -11584,20 +11724,12 @@
     "key": "commands.place.jigsaw.failed"
   },
   {
-    "english_translation": "There is no template pool with type \"%s\"",
-    "key": "commands.place.jigsaw.invalid"
-  },
-  {
     "english_translation": "Generated jigsaw at %s, %s, %s",
     "key": "commands.place.jigsaw.success"
   },
   {
     "english_translation": "Failed to place structure",
     "key": "commands.place.structure.failed"
-  },
-  {
-    "english_translation": "There is no structure with type \"%s\"",
-    "key": "commands.place.structure.invalid"
   },
   {
     "english_translation": "Generated structure \"%s\" at %s, %s, %s",
@@ -11656,7 +11788,7 @@
     "key": "commands.posteffect.list.empty"
   },
   {
-    "english_translation": "Player %s has %s post effects: %s",
+    "english_translation": "Player %s has %s post effect(s): %s",
     "key": "commands.posteffect.list.success"
   },
   {
@@ -11872,11 +12004,11 @@
     "key": "commands.scoreboard.objectives.modify.displayname"
   },
   {
-    "english_translation": "Cleared default number format of objective %s",
+    "english_translation": "Cleared the default number format of objective %s",
     "key": "commands.scoreboard.objectives.modify.objectiveFormat.clear"
   },
   {
-    "english_translation": "Changed default number format of objective %s",
+    "english_translation": "Changed the default number format of objective %s",
     "key": "commands.scoreboard.objectives.modify.objectiveFormat.set"
   },
   {
@@ -11896,35 +12028,35 @@
     "key": "commands.scoreboard.players.add.success.single"
   },
   {
-    "english_translation": "Cleared display name for %s entities in %s",
+    "english_translation": "Cleared the display name for %s entities in %s",
     "key": "commands.scoreboard.players.display.name.clear.success.multiple"
   },
   {
-    "english_translation": "Cleared display name for %s in %s",
+    "english_translation": "Cleared the display name for %s in %s",
     "key": "commands.scoreboard.players.display.name.clear.success.single"
   },
   {
-    "english_translation": "Changed display name to %s for %s entities in %s",
+    "english_translation": "Changed the display name to %s for %s entities in %s",
     "key": "commands.scoreboard.players.display.name.set.success.multiple"
   },
   {
-    "english_translation": "Changed display name to %s for %s in %s",
+    "english_translation": "Changed the display name to %s for %s in %s",
     "key": "commands.scoreboard.players.display.name.set.success.single"
   },
   {
-    "english_translation": "Cleared number format for %s entities in %s",
+    "english_translation": "Cleared the number format for %s entities in %s",
     "key": "commands.scoreboard.players.display.numberFormat.clear.success.multiple"
   },
   {
-    "english_translation": "Cleared number format for %s in %s",
+    "english_translation": "Cleared the number format for %s in %s",
     "key": "commands.scoreboard.players.display.numberFormat.clear.success.single"
   },
   {
-    "english_translation": "Changed number format for %s entities in %s",
+    "english_translation": "Changed the number format for %s entities in %s",
     "key": "commands.scoreboard.players.display.numberFormat.set.success.multiple"
   },
   {
-    "english_translation": "Changed number format for %s in %s",
+    "english_translation": "Changed the number format for %s in %s",
     "key": "commands.scoreboard.players.display.numberFormat.set.success.single"
   },
   {
@@ -12068,7 +12200,7 @@
     "key": "commands.spreadplayers.failed.entities"
   },
   {
-    "english_translation": "Invalid maxHeight %s; expected higher than world minimum %s",
+    "english_translation": "Invalid maxHeight '%s'; expected higher than world minimum %s",
     "key": "commands.spreadplayers.failed.invalid.height"
   },
   {
@@ -12972,8 +13104,8 @@
     "key": "container.crafting"
   },
   {
-    "english_translation": "Item Selection",
-    "key": "container.creative"
+    "english_translation": "Creative Inventory",
+    "key": "container.creative_inventory"
   },
   {
     "english_translation": "Dispenser",
@@ -13984,7 +14116,7 @@
     "key": "disconnect.loginFailedInfo.insufficientPrivileges"
   },
   {
-    "english_translation": "Invalid session (Try restarting your game and the launcher)",
+    "english_translation": "Invalid session (try restarting your game and the launcher)",
     "key": "disconnect.loginFailedInfo.invalidSession"
   },
   {
@@ -14102,6 +14234,10 @@
   {
     "english_translation": "Fire Resistance",
     "key": "effect.minecraft.fire_resistance"
+  },
+  {
+    "english_translation": "Freezing",
+    "key": "effect.minecraft.freezing"
   },
   {
     "english_translation": "Glowing",
@@ -14688,6 +14824,10 @@
     "key": "entity.minecraft.frog"
   },
   {
+    "english_translation": "Frostbite",
+    "key": "entity.minecraft.frostbite"
+  },
+  {
     "english_translation": "Minecart with Furnace",
     "key": "entity.minecraft.furnace_minecart"
   },
@@ -14734,6 +14874,10 @@
   {
     "english_translation": "Husk",
     "key": "entity.minecraft.husk"
+  },
+  {
+    "english_translation": "Ice Ball",
+    "key": "entity.minecraft.ice_ball"
   },
   {
     "english_translation": "Illusioner",
@@ -15496,7 +15640,7 @@
     "key": "gamerule.minecraft.block_drops"
   },
   {
-    "english_translation": "Controls resource drops from blocks, including experience orbs.",
+    "english_translation": "Controls resource drops from blocks, including Experience Orbs.",
     "key": "gamerule.minecraft.block_drops.description"
   },
   {
@@ -15660,7 +15804,7 @@
     "key": "gamerule.minecraft.mob_drops"
   },
   {
-    "english_translation": "Controls resource drops from mobs, including experience orbs.",
+    "english_translation": "Controls resource drops from mobs, including Experience Orbs.",
     "key": "gamerule.minecraft.mob_drops.description"
   },
   {
@@ -15912,6 +16056,10 @@
     "key": "gui.abuseReport.discard.draft"
   },
   {
+    "english_translation": "You already have a draft report saved. Saving a new draft will permanently overwrite it.",
+    "key": "gui.abuseReport.discard.draft.overwrite"
+  },
+  {
     "english_translation": "Continue Editing",
     "key": "gui.abuseReport.discard.return"
   },
@@ -15924,24 +16072,36 @@
     "key": "gui.abuseReport.draft.content"
   },
   {
-    "english_translation": "Discard",
-    "key": "gui.abuseReport.draft.discard"
-  },
-  {
     "english_translation": "Continue Editing",
     "key": "gui.abuseReport.draft.edit"
   },
   {
-    "english_translation": "Would you like to continue editing it or discard it?",
-    "key": "gui.abuseReport.draft.quittotitle.content"
+    "english_translation": "You have an unfinished report that will be lost if you quit. Would you like to continue editing it or discard it?",
+    "key": "gui.abuseReport.draft.quittotitle.content.new"
   },
   {
-    "english_translation": "You have a draft chat report that will be lost if you quit",
-    "key": "gui.abuseReport.draft.quittotitle.title"
+    "english_translation": "Quit and Discard Report",
+    "key": "gui.abuseReport.draft.quittotitle.discard"
   },
   {
-    "english_translation": "Edit Draft Chat Report?",
-    "key": "gui.abuseReport.draft.title"
+    "english_translation": "Discard Draft Report?",
+    "key": "gui.abuseReport.draft.quittotitle.title.new"
+  },
+  {
+    "english_translation": "Quitting will permanently discard your draft.",
+    "key": "gui.abuseReport.draft.quittotitle.tooltip"
+  },
+  {
+    "english_translation": "Quitting will permanently discard your draft. You won't be able to report these chat messages later.",
+    "key": "gui.abuseReport.draft.quittotitle.tooltip.chat"
+  },
+  {
+    "english_translation": "Discard and Create New Report",
+    "key": "gui.abuseReport.draft.restart"
+  },
+  {
+    "english_translation": "Edit Draft Report?",
+    "key": "gui.abuseReport.draft.title.new"
   },
   {
     "english_translation": "Problem Sending Your Report",
@@ -16104,7 +16264,7 @@
     "key": "gui.abuseReport.send.http_error"
   },
   {
-    "english_translation": "Encountered malformed payload while sending your report.",
+    "english_translation": "Encountered a malformed payload while sending your report.",
     "key": "gui.abuseReport.send.json_error"
   },
   {
@@ -16372,32 +16532,20 @@
     "key": "gui.friends.accept"
   },
   {
-    "english_translation": "Wait...",
-    "key": "gui.friends.button.loading"
+    "english_translation": "Accept friend request.",
+    "key": "gui.friends.accept.tooltip"
   },
   {
     "english_translation": "Cancel request",
     "key": "gui.friends.cancel_request"
   },
   {
-    "english_translation": "Confirm",
-    "key": "gui.friends.confirm_title"
-  },
-  {
-    "english_translation": "Are you sure you want to remove this player from your Friends List?",
-    "key": "gui.friends.confirm_unfriend"
-  },
-  {
-    "english_translation": "Copy to Clipboard",
-    "key": "gui.friends.copy_to_clipboard"
-  },
-  {
     "english_translation": "Decline",
     "key": "gui.friends.decline"
   },
   {
-    "english_translation": "Enter a valid profile name before sending a friend request",
-    "key": "gui.friends.empty_nickname"
+    "english_translation": "Decline friend request.",
+    "key": "gui.friends.decline.tooltip"
   },
   {
     "english_translation": "Friends you add will be listed here.\n\nManage online safety with your %s.",
@@ -16416,15 +16564,11 @@
     "key": "gui.friends.error.connection_issue"
   },
   {
-    "english_translation": "Unable to send your friend request right now",
+    "english_translation": "Unable to send your friend request right now.",
     "key": "gui.friends.error.failed.message"
   },
   {
-    "english_translation": "Failed to perform this friend action. It may be due to the account's privacy settings.",
-    "key": "gui.friends.error.forbidden.message"
-  },
-  {
-    "english_translation": "Something's wrong — with this feature, not your friends!\n\nTry again later.",
+    "english_translation": "Something's wrong - with this feature, not your friends!\n\nTry again later.",
     "key": "gui.friends.error.generic"
   },
   {
@@ -16448,7 +16592,7 @@
     "key": "gui.friends.error.upgrade_needed"
   },
   {
-    "english_translation": "There is no player with this profile name",
+    "english_translation": "There is no player with this profile name.",
     "key": "gui.friends.error.user_may_lack_active_profile"
   },
   {
@@ -16468,27 +16612,31 @@
     "key": "gui.friends.manage_account_footer"
   },
   {
-    "english_translation": "My profile name: ",
-    "key": "gui.friends.my_profile_name"
-  },
-  {
     "english_translation": "Copy profile name %s to clipboard",
     "key": "gui.friends.my_profile_name.narration"
   },
   {
-    "english_translation": "Press enter to accept friend request from %s",
+    "english_translation": "Press enter to accept the friend request from %s",
     "key": "gui.friends.narration.button.accept"
   },
   {
-    "english_translation": "Press enter to cancel friend request to %s",
+    "english_translation": "Press enter to cancel the friend request to %s",
     "key": "gui.friends.narration.button.cancel_request"
   },
   {
-    "english_translation": "Press enter to decline friend request from %s",
+    "english_translation": "Press enter to decline the friend request from %s",
     "key": "gui.friends.narration.button.decline"
   },
   {
-    "english_translation": "Press enter to remove %s from Friends List",
+    "english_translation": "Press enter to open player options for %s",
+    "key": "gui.friends.narration.button.player_options"
+  },
+  {
+    "english_translation": "Press enter to send a friend request to %s",
+    "key": "gui.friends.narration.button.send_request"
+  },
+  {
+    "english_translation": "Press enter to remove %s from your Friends List",
     "key": "gui.friends.narration.button.unfriend"
   },
   {
@@ -16516,6 +16664,10 @@
     "key": "gui.friends.open.tooltip"
   },
   {
+    "english_translation": "Friend requests are disabled.\n\nYou can enable friend requests in the \"Online Options\" screen.",
+    "key": "gui.friends.pending.disabled"
+  },
+  {
     "english_translation": "No pending friend requests",
     "key": "gui.friends.pending.empty"
   },
@@ -16524,8 +16676,20 @@
     "key": "gui.friends.pending.received"
   },
   {
+    "english_translation": "Search...",
+    "key": "gui.friends.pending.search"
+  },
+  {
+    "english_translation": "No players with that profile name here.",
+    "key": "gui.friends.pending.search.no_results"
+  },
+  {
     "english_translation": "Sent",
     "key": "gui.friends.pending.sent"
+  },
+  {
+    "english_translation": "Player Options",
+    "key": "gui.friends.player_options"
   },
   {
     "english_translation": "Offline",
@@ -16556,12 +16720,32 @@
     "key": "gui.friends.requests_count"
   },
   {
+    "english_translation": "No players found.",
+    "key": "gui.friends.search.no_results"
+  },
+  {
     "english_translation": "Send friend request",
     "key": "gui.friends.send_request"
   },
   {
+    "english_translation": "Sort Players",
+    "key": "gui.friends.sort"
+  },
+  {
+    "english_translation": "Sort by alphabetical order",
+    "key": "gui.friends.sort.alphabetical"
+  },
+  {
+    "english_translation": "Sort by who's online",
+    "key": "gui.friends.sort.presence"
+  },
+  {
     "english_translation": "Friends",
     "key": "gui.friends.tab_friends"
+  },
+  {
+    "english_translation": "Friends",
+    "key": "gui.friends.title"
   },
   {
     "english_translation": "%s accepted your friend request",
@@ -16572,7 +16756,7 @@
     "key": "gui.friends.toast.friend_invited.message"
   },
   {
-    "english_translation": "%s has been removed from your friends list",
+    "english_translation": "%s has been removed from your Friends List",
     "key": "gui.friends.toast.friend_removed.message"
   },
   {
@@ -16584,7 +16768,7 @@
     "key": "gui.friends.toast.host_invite_expired.message"
   },
   {
-    "english_translation": "%s invited you to join their world. Open the friends list by pressing \"%s\" to join",
+    "english_translation": "%s invited you to join their world. Open the Friends List by pressing \"%s\" to join",
     "key": "gui.friends.toast.invite_from_friend.message"
   },
   {
@@ -16592,7 +16776,7 @@
     "key": "gui.friends.toast.join_invite_expired.message"
   },
   {
-    "english_translation": "%s wants to join your world. Open the Friends list with \"%s\" or from the game menu.",
+    "english_translation": "%s wants to join your world. Open the Friends List with \"%s\" or from the game menu.",
     "key": "gui.friends.toast.join_request.message"
   },
   {
@@ -16618,10 +16802,6 @@
   {
     "english_translation": "You have received %s friend requests",
     "key": "gui.friends.toast.requests_received_multiple.message"
-  },
-  {
-    "english_translation": "Remove Friend",
-    "key": "gui.friends.unfriend"
   },
   {
     "english_translation": "%s is already on your Friends List",
@@ -16650,6 +16830,10 @@
   {
     "english_translation": "Search...",
     "key": "gui.language.search"
+  },
+  {
+    "english_translation": "Wait...",
+    "key": "gui.loading"
   },
   {
     "english_translation": "Loading Minecraft",
@@ -16700,6 +16884,130 @@
     "key": "gui.packSelection.search"
   },
   {
+    "english_translation": "This world is open to multiplayer, but no one else is here yet!",
+    "key": "gui.player_interactions.empty"
+  },
+  {
+    "english_translation": "No blocked players in chat\n\nManage blocked players with your %s.",
+    "key": "gui.player_interactions.empty_blocked"
+  },
+  {
+    "english_translation": "Microsoft account",
+    "key": "gui.player_interactions.empty_blocked.link"
+  },
+  {
+    "english_translation": "No muted players in chat",
+    "key": "gui.player_interactions.empty_muted"
+  },
+  {
+    "english_translation": "Manage blocked players with your %s",
+    "key": "gui.player_interactions.manage_account_footer"
+  },
+  {
+    "english_translation": "Player %s",
+    "key": "gui.player_interactions.narration.entry"
+  },
+  {
+    "english_translation": "Search...",
+    "key": "gui.player_interactions.search"
+  },
+  {
+    "english_translation": "Couldn't find any players with that name",
+    "key": "gui.player_interactions.search.no_results"
+  },
+  {
+    "english_translation": "All (%s)",
+    "key": "gui.player_interactions.tab_all"
+  },
+  {
+    "english_translation": "Blocked",
+    "key": "gui.player_interactions.tab_blocked"
+  },
+  {
+    "english_translation": "Muted",
+    "key": "gui.player_interactions.tab_muted"
+  },
+  {
+    "english_translation": "Other Players",
+    "key": "gui.player_interactions.title"
+  },
+  {
+    "english_translation": "Other Players - %s",
+    "key": "gui.player_interactions.title.full"
+  },
+  {
+    "english_translation": "Cancel Friend Request",
+    "key": "gui.player_options.cancel_request"
+  },
+  {
+    "english_translation": "Edit Report",
+    "key": "gui.player_options.edit_report"
+  },
+  {
+    "english_translation": "Continue editing the existing report or discard it and create a new one.",
+    "key": "gui.player_options.edit_report.tooltip"
+  },
+  {
+    "english_translation": "Mute",
+    "key": "gui.player_options.mute"
+  },
+  {
+    "english_translation": "Chat messages from %s will be hidden",
+    "key": "gui.player_options.mute.feedback"
+  },
+  {
+    "english_translation": "Hide chat messages from this player.",
+    "key": "gui.player_options.mute.tooltip"
+  },
+  {
+    "english_translation": "Report",
+    "key": "gui.player_options.report"
+  },
+  {
+    "english_translation": "Create a report about this player's appearance or behavior.",
+    "key": "gui.player_options.report.tooltip"
+  },
+  {
+    "english_translation": "The reporting service is unavailable.",
+    "key": "gui.player_options.report.tooltip.disabled"
+  },
+  {
+    "english_translation": "Send Friend Request",
+    "key": "gui.player_options.send_request"
+  },
+  {
+    "english_translation": "Blocked - %s",
+    "key": "gui.player_options.status.blocked"
+  },
+  {
+    "english_translation": "Muted - %s",
+    "key": "gui.player_options.status.muted"
+  },
+  {
+    "english_translation": "Player Options",
+    "key": "gui.player_options.title"
+  },
+  {
+    "english_translation": "Remove Friend",
+    "key": "gui.player_options.unfriend"
+  },
+  {
+    "english_translation": "This player will be removed from your Friends List.",
+    "key": "gui.player_options.unfriend.confirm"
+  },
+  {
+    "english_translation": "Unmute",
+    "key": "gui.player_options.unmute"
+  },
+  {
+    "english_translation": "Chat messages from %s will be shown",
+    "key": "gui.player_options.unmute.feedback"
+  },
+  {
+    "english_translation": "Show chat messages from this player.",
+    "key": "gui.player_options.unmute.tooltip"
+  },
+  {
     "english_translation": "Open this link to manage your privacy and online safety settings.",
     "key": "gui.privacy_link.message"
   },
@@ -16712,8 +17020,16 @@
     "key": "gui.proceed"
   },
   {
-    "english_translation": "Right Click for More",
+    "english_translation": "Recipe filter",
+    "key": "gui.recipebook.filter"
+  },
+  {
+    "english_translation": "Right-Click for More",
     "key": "gui.recipebook.moreRecipes"
+  },
+  {
+    "english_translation": "Control + Enter for More",
+    "key": "gui.recipebook.moreRecipes.keyboard"
   },
   {
     "english_translation": "Next Page",
@@ -16728,8 +17044,16 @@
     "key": "gui.recipebook.previous_page"
   },
   {
+    "english_translation": "Search recipes",
+    "key": "gui.recipebook.search_box"
+  },
+  {
     "english_translation": "Search...",
     "key": "gui.recipebook.search_hint"
+  },
+  {
+    "english_translation": "All Recipes",
+    "key": "gui.recipebook.tab.all"
   },
   {
     "english_translation": "Showing All",
@@ -16752,6 +17076,10 @@
     "key": "gui.recipebook.toggleRecipes.smokable"
   },
   {
+    "english_translation": "Recipe Book",
+    "key": "gui.recipebook.tooltip"
+  },
+  {
     "english_translation": "Remove",
     "key": "gui.remove"
   },
@@ -16764,128 +17092,20 @@
     "key": "gui.selectWorld.search"
   },
   {
-    "english_translation": "Manage with Microsoft account",
-    "key": "gui.socialInteractions.blocking_hint"
-  },
-  {
-    "english_translation": "No blocked players in chat",
-    "key": "gui.socialInteractions.empty_blocked"
-  },
-  {
-    "english_translation": "No players hidden in chat",
-    "key": "gui.socialInteractions.empty_hidden"
-  },
-  {
-    "english_translation": "Chat messages from %s will be hidden",
-    "key": "gui.socialInteractions.hidden_in_chat"
-  },
-  {
-    "english_translation": "Hide in Chat",
-    "key": "gui.socialInteractions.hide"
-  },
-  {
-    "english_translation": "Hide messages from %s",
-    "key": "gui.socialInteractions.narration.hide"
-  },
-  {
-    "english_translation": "Report player %s",
-    "key": "gui.socialInteractions.narration.report"
-  },
-  {
-    "english_translation": "Show messages from %s",
-    "key": "gui.socialInteractions.narration.show"
-  },
-  {
-    "english_translation": "Report",
-    "key": "gui.socialInteractions.report"
-  },
-  {
-    "english_translation": "Couldn't find any players with that name",
-    "key": "gui.socialInteractions.search_empty"
-  },
-  {
-    "english_translation": "Search...",
-    "key": "gui.socialInteractions.search_hint"
-  },
-  {
-    "english_translation": "%s - %s players",
-    "key": "gui.socialInteractions.server_label.multiple"
-  },
-  {
-    "english_translation": "%s - %s player",
-    "key": "gui.socialInteractions.server_label.single"
-  },
-  {
-    "english_translation": "Show in Chat",
-    "key": "gui.socialInteractions.show"
-  },
-  {
-    "english_translation": "Chat messages from %s will be shown",
-    "key": "gui.socialInteractions.shown_in_chat"
-  },
-  {
-    "english_translation": "Blocked",
-    "key": "gui.socialInteractions.status_blocked"
-  },
-  {
-    "english_translation": "Blocked - Offline",
-    "key": "gui.socialInteractions.status_blocked_offline"
-  },
-  {
-    "english_translation": "Hidden",
-    "key": "gui.socialInteractions.status_hidden"
-  },
-  {
-    "english_translation": "Hidden - Offline",
-    "key": "gui.socialInteractions.status_hidden_offline"
-  },
-  {
-    "english_translation": "Offline",
-    "key": "gui.socialInteractions.status_offline"
-  },
-  {
-    "english_translation": "All",
-    "key": "gui.socialInteractions.tab_all"
-  },
-  {
-    "english_translation": "Blocked",
-    "key": "gui.socialInteractions.tab_blocked"
-  },
-  {
-    "english_translation": "Hidden",
-    "key": "gui.socialInteractions.tab_hidden"
-  },
-  {
-    "english_translation": "Social Interactions",
-    "key": "gui.socialInteractions.title"
-  },
-  {
-    "english_translation": "Hide messages",
-    "key": "gui.socialInteractions.tooltip.hide"
-  },
-  {
-    "english_translation": "Report player",
-    "key": "gui.socialInteractions.tooltip.report"
-  },
-  {
-    "english_translation": "This player can't be reported because chat is disabled or blocked",
+    "english_translation": "This player can't be reported because chat is disabled or blocked.",
     "key": "gui.socialInteractions.tooltip.report.chat_disabled_or_blocked"
   },
   {
-    "english_translation": "The reporting service is unavailable",
-    "key": "gui.socialInteractions.tooltip.report.disabled"
-  },
-  {
-    "english_translation": "No reportable messages from player %s",
+    "english_translation": "No reportable messages from player %s.",
     "key": "gui.socialInteractions.tooltip.report.no_messages"
   },
   {
-    "english_translation": "This player can't be reported, because their chat messages can't be verified on this server",
+    "english_translation": "This player can't be reported because their chat messages can't be verified on this server.",
     "key": "gui.socialInteractions.tooltip.report.not_reportable"
   },
   {
-    "english_translation": "Show messages",
-    "key": "gui.socialInteractions.tooltip.show"
+    "english_translation": "This player can't be reported because their skin can't be verified.",
+    "key": "gui.socialInteractions.tooltip.report.skin_not_reportable"
   },
   {
     "english_translation": "Statistics",
@@ -17928,6 +18148,10 @@
     "key": "item.minecraft.frog_spawn_egg"
   },
   {
+    "english_translation": "Frostbite Spawn Egg",
+    "key": "item.minecraft.frostbite_spawn_egg"
+  },
+  {
     "english_translation": "Minecart with Furnace",
     "key": "item.minecraft.furnace_minecart"
   },
@@ -18144,6 +18368,10 @@
     "key": "item.minecraft.husk_spawn_egg"
   },
   {
+    "english_translation": "Ice Ball",
+    "key": "item.minecraft.ice_ball"
+  },
+  {
     "english_translation": "Ink Sac",
     "key": "item.minecraft.ink_sac"
   },
@@ -18326,6 +18554,10 @@
   {
     "english_translation": "Lingering Potion of Fire Resistance",
     "key": "item.minecraft.lingering_potion.effect.fire_resistance"
+  },
+  {
+    "english_translation": "Lingering Potion of Freezing",
+    "key": "item.minecraft.lingering_potion.effect.freezing"
   },
   {
     "english_translation": "Lingering Potion of Harming",
@@ -18528,10 +18760,6 @@
     "key": "item.minecraft.music_disc_bounce"
   },
   {
-    "english_translation": "fingerspit - Bounce",
-    "key": "item.minecraft.music_disc_bounce.desc"
-  },
-  {
     "english_translation": "Music Disc",
     "key": "item.minecraft.music_disc_cat"
   },
@@ -18550,6 +18778,10 @@
   {
     "english_translation": "Music Disc",
     "key": "item.minecraft.music_disc_far"
+  },
+  {
+    "english_translation": "Music Disc",
+    "key": "item.minecraft.music_disc_flurry"
   },
   {
     "english_translation": "Music Disc",
@@ -18858,6 +19090,10 @@
   {
     "english_translation": "Potion of Fire Resistance",
     "key": "item.minecraft.potion.effect.fire_resistance"
+  },
+  {
+    "english_translation": "Potion of Freezing",
+    "key": "item.minecraft.potion.effect.freezing"
   },
   {
     "english_translation": "Potion of Harming",
@@ -19352,6 +19588,10 @@
     "key": "item.minecraft.splash_potion.effect.fire_resistance"
   },
   {
+    "english_translation": "Splash Potion of Freezing",
+    "key": "item.minecraft.splash_potion.effect.freezing"
+  },
+  {
     "english_translation": "Splash Potion of Harming",
     "key": "item.minecraft.splash_potion.effect.harming"
   },
@@ -19558,6 +19798,10 @@
   {
     "english_translation": "Arrow of Fire Resistance",
     "key": "item.minecraft.tipped_arrow.effect.fire_resistance"
+  },
+  {
+    "english_translation": "Arrow of Freezing",
+    "key": "item.minecraft.tipped_arrow.effect.freezing"
   },
   {
     "english_translation": "Arrow of Harming",
@@ -20000,7 +20244,7 @@
     "key": "itemGroup.tools"
   },
   {
-    "english_translation": "Turns into:",
+    "english_translation": "Turns Into:",
     "key": "jigsaw_block.final_state"
   },
   {
@@ -20036,7 +20280,7 @@
     "key": "jigsaw_block.placement_priority"
   },
   {
-    "english_translation": "When this Jigsaw block connects to a piece, this is the order in which that piece is processed for connections in the wider structure.\n\nPieces will be processed in descending priority with insertion order breaking ties.",
+    "english_translation": "When this Jigsaw Block connects to a piece, this is the order in which that piece is processed for connections in the wider structure.\n\nPieces will be processed in descending priority with insertion order breaking ties.",
     "key": "jigsaw_block.placement_priority.tooltip"
   },
   {
@@ -20048,7 +20292,7 @@
     "key": "jigsaw_block.selection_priority"
   },
   {
-    "english_translation": "When the parent piece is being processed for connections, this is the order in which this Jigsaw block attempts to connect to its target piece.\n\nJigsaws will be processed in descending priority with random ordering breaking ties.",
+    "english_translation": "When the parent piece is being processed for connections, this is the order in which this Jigsaw Block attempts to connect to its target piece.\n\nJigsaws will be processed in descending priority with random ordering breaking ties.",
     "key": "jigsaw_block.selection_priority.tooltip"
   },
   {
@@ -20094,6 +20338,10 @@
   {
     "english_translation": "C418 - far",
     "key": "jukebox_song.minecraft.far"
+  },
+  {
+    "english_translation": "Hyper Potions - Flurry",
+    "key": "jukebox_song.minecraft.flurry"
   },
   {
     "english_translation": "Hyper Potions - Lava Chicken",
@@ -20224,11 +20472,15 @@
     "key": "key.debug.dumpVersion"
   },
   {
+    "english_translation": "Open Environment Attribute Options",
+    "key": "key.debug.environmentAttributeOptions"
+  },
+  {
     "english_translation": "Toggle Lost Focus Pause",
     "key": "key.debug.focusPause"
   },
   {
-    "english_translation": "Fps Charts",
+    "english_translation": "FPS Charts",
     "key": "key.debug.fpsCharts"
   },
   {
@@ -20296,7 +20548,7 @@
     "key": "key.forward"
   },
   {
-    "english_translation": "Friends Screen",
+    "english_translation": "Friends",
     "key": "key.friends"
   },
   {
@@ -20372,7 +20624,7 @@
     "key": "key.keyboard.ac.home"
   },
   {
-    "english_translation": "New",
+    "english_translation": "AC New",
     "key": "key.keyboard.ac.new"
   },
   {
@@ -20392,7 +20644,7 @@
     "key": "key.keyboard.ac.refresh"
   },
   {
-    "english_translation": "Save",
+    "english_translation": "AC Save",
     "key": "key.keyboard.ac.save"
   },
   {
@@ -21252,6 +21504,10 @@
     "key": "key.mouse.right"
   },
   {
+    "english_translation": "Other Players",
+    "key": "key.otherPlayers"
+  },
+  {
     "english_translation": "Pick Block",
     "key": "key.pickItem"
   },
@@ -21262,6 +21518,10 @@
   {
     "english_translation": "Quick Actions",
     "key": "key.quickActions"
+  },
+  {
+    "english_translation": "Repeat Recipe/Trade",
+    "key": "key.repeatRecipeOrTrade"
   },
   {
     "english_translation": "Strafe Right",
@@ -21282,10 +21542,6 @@
   {
     "english_translation": "Sneak",
     "key": "key.sneak"
-  },
-  {
-    "english_translation": "Social Interactions Screen",
-    "key": "key.socialInteractions"
   },
   {
     "english_translation": "Select On Hotbar",
@@ -21568,7 +21824,7 @@
     "key": "mco.backup.nobackups"
   },
   {
-    "english_translation": "Restoring your Realm",
+    "english_translation": "Restoring Your Realm",
     "key": "mco.backup.restoring"
   },
   {
@@ -21764,7 +22020,7 @@
     "key": "mco.configure.world.close.question.title"
   },
   {
-    "english_translation": "Temporarily closing the Realm...",
+    "english_translation": "Temporarily Closing the Realm...",
     "key": "mco.configure.world.closing"
   },
   {
@@ -21872,7 +22128,7 @@
     "key": "mco.configure.world.invite_codes.loading"
   },
   {
-    "english_translation": "You can add up to %s invite codes and share them so people can join your Realm",
+    "english_translation": "You can create up to %s invite codes and share them so people can join your Realm",
     "key": "mco.configure.world.invite_codes.subtitle"
   },
   {
@@ -22116,7 +22372,7 @@
     "key": "mco.create.world.failed"
   },
   {
-    "english_translation": "Creating world...",
+    "english_translation": "Creating World...",
     "key": "mco.create.world.reset.title"
   },
   {
@@ -22152,7 +22408,7 @@
     "key": "mco.download.percent"
   },
   {
-    "english_translation": "Preparing download",
+    "english_translation": "Preparing Download",
     "key": "mco.download.preparing"
   },
   {
@@ -22448,7 +22704,7 @@
     "key": "mco.reset.world.inspiration"
   },
   {
-    "english_translation": "Resetting world...",
+    "english_translation": "Resetting World...",
     "key": "mco.reset.world.resetting.screen.title"
   },
   {
@@ -22512,11 +22768,11 @@
     "key": "mco.selectServer.freeTrial"
   },
   {
-    "english_translation": "Join Code",
+    "english_translation": "Invite Code",
     "key": "mco.selectServer.joinCode"
   },
   {
-    "english_translation": "Enter join code",
+    "english_translation": "Enter invite code",
     "key": "mco.selectServer.joinCode.hint"
   },
   {
@@ -22528,7 +22784,7 @@
     "key": "mco.selectServer.joinCode.select"
   },
   {
-    "english_translation": "Enter Join Code",
+    "english_translation": "Enter Invite Code",
     "key": "mco.selectServer.joinCode.title"
   },
   {
@@ -22624,11 +22880,11 @@
     "key": "mco.snapshot.tooltip"
   },
   {
-    "english_translation": "Realms is now available in Snapshots starting with Snapshot 23w41a. Every Realms subscription comes with a free Snapshot Realm that is separate from your normal Java Realm!",
+    "english_translation": "Realms is now available in snapshots starting with Snapshot 23w41a. Every Realms subscription comes with a free Snapshot Realm that is separate from your normal Java Realm!",
     "key": "mco.snapshotRealmsPopup.message"
   },
   {
-    "english_translation": "Realms is now available in Snapshots",
+    "english_translation": "Realms is now available in snapshots",
     "key": "mco.snapshotRealmsPopup.title"
   },
   {
@@ -22756,6 +23012,58 @@
     "key": "mco.upload.done"
   },
   {
+    "english_translation": "The upload could not be finalized.",
+    "key": "mco.upload.error.block_list_failed"
+  },
+  {
+    "english_translation": "Part of the world archive could not be uploaded.",
+    "key": "mco.upload.error.block_upload_failed"
+  },
+  {
+    "english_translation": "This world is too large for the available upload method.",
+    "key": "mco.upload.error.block_upload_unsupported"
+  },
+  {
+    "english_translation": "The upload service could not finish the transfer.",
+    "key": "mco.upload.error.complete_failed"
+  },
+  {
+    "english_translation": "This world is too large to upload.",
+    "key": "mco.upload.error.file_too_large"
+  },
+  {
+    "english_translation": "The world archive is unavailable or changed during upload.",
+    "key": "mco.upload.error.invalid_archive"
+  },
+  {
+    "english_translation": "The upload service returned an invalid session.",
+    "key": "mco.upload.error.invalid_session_response"
+  },
+  {
+    "english_translation": "The upload service could not process the world.",
+    "key": "mco.upload.error.processing_failed"
+  },
+  {
+    "english_translation": "The upload session could not be renewed.",
+    "key": "mco.upload.error.renew_failed"
+  },
+  {
+    "english_translation": "The upload session could not be created.",
+    "key": "mco.upload.error.session_create_failed"
+  },
+  {
+    "english_translation": "The world archive could not be uploaded.",
+    "key": "mco.upload.error.single_upload_failed"
+  },
+  {
+    "english_translation": "The upload service returned an unexpected status.",
+    "key": "mco.upload.error.unexpected_processing_status"
+  },
+  {
+    "english_translation": "This world archive format is not supported.",
+    "key": "mco.upload.error.unsupported_archive_format"
+  },
+  {
     "english_translation": "Upload failed! (%s)",
     "key": "mco.upload.failed"
   },
@@ -22774,6 +23082,10 @@
   {
     "english_translation": "Preparing your world",
     "key": "mco.upload.preparing"
+  },
+  {
+    "english_translation": "Processing your world",
+    "key": "mco.upload.processing"
   },
   {
     "english_translation": "No singleplayer worlds found!",
@@ -22824,6 +23136,10 @@
     "key": "menu.custom_screen_info.disconnect"
   },
   {
+    "english_translation": "Warning: It looks like you might be entering personal information like account information. Never enter login details into an in-game form.",
+    "key": "menu.custom_screen_info.input.tooltip"
+  },
+  {
     "english_translation": "Note about custom screens",
     "key": "menu.custom_screen_info.title"
   },
@@ -22834,6 +23150,10 @@
   {
     "english_translation": "Disconnect",
     "key": "menu.disconnect"
+  },
+  {
+    "english_translation": "You have an unsent draft player report.",
+    "key": "menu.disconnect.draft_report.tooltip"
   },
   {
     "english_translation": "Game Menu",
@@ -22900,20 +23220,20 @@
     "key": "menu.options"
   },
   {
+    "english_translation": "Other Players",
+    "key": "menu.other_players"
+  },
+  {
+    "english_translation": "This world is not currently joinable by other players",
+    "key": "menu.other_players.no_players"
+  },
+  {
     "english_translation": "Game Paused",
     "key": "menu.paused"
   },
   {
     "english_translation": "Play Demo World",
     "key": "menu.playdemo"
-  },
-  {
-    "english_translation": "Player Reporting",
-    "key": "menu.playerReporting"
-  },
-  {
-    "english_translation": "There are no players to report in this world",
-    "key": "menu.playerReporting.no_players"
   },
   {
     "english_translation": "Preparing spawn area: %s%%",
@@ -23188,6 +23508,10 @@
     "key": "multiplayer.disconnect.outdated_server"
   },
   {
+    "english_translation": "Connection rejected by server",
+    "key": "multiplayer.disconnect.rejected"
+  },
+  {
     "english_translation": "The server is full!",
     "key": "multiplayer.disconnect.server_full"
   },
@@ -23232,6 +23556,10 @@
     "key": "multiplayer.message_not_delivered"
   },
   {
+    "english_translation": "The Other Players screen is only available in multiplayer worlds",
+    "key": "multiplayer.other_players.not_available"
+  },
+  {
     "english_translation": "%s joined the game",
     "key": "multiplayer.player.joined"
   },
@@ -23262,10 +23590,6 @@
   {
     "english_translation": "Rejecting this custom resource pack will disconnect you from this server.",
     "key": "multiplayer.requiredTexturePrompt.line2"
-  },
-  {
-    "english_translation": "Social Interactions are only available in Multiplayer worlds",
-    "key": "multiplayer.socialInteractions.not_available"
   },
   {
     "english_translation": "... and %s more ...",
@@ -23344,7 +23668,7 @@
     "key": "multiplayer.status.unknown"
   },
   {
-    "english_translation": "Received unrequested status",
+    "english_translation": "Received an unrequested status",
     "key": "multiplayer.status.unrequested"
   },
   {
@@ -23684,12 +24008,36 @@
     "key": "narration.button"
   },
   {
+    "english_translation": "Closed",
+    "key": "narration.button.state.closed"
+  },
+  {
+    "english_translation": "Open",
+    "key": "narration.button.state.open"
+  },
+  {
     "english_translation": "Press Enter to activate",
     "key": "narration.button.usage.focused"
   },
   {
-    "english_translation": "Left click to activate",
+    "english_translation": "Press Enter to close",
+    "key": "narration.button.usage.focused.close"
+  },
+  {
+    "english_translation": "Press Enter to open",
+    "key": "narration.button.usage.focused.open"
+  },
+  {
+    "english_translation": "Left-click to activate",
     "key": "narration.button.usage.hovered"
+  },
+  {
+    "english_translation": "Left-click to close",
+    "key": "narration.button.usage.hovered.close"
+  },
+  {
+    "english_translation": "Left-click to open",
+    "key": "narration.button.usage.hovered.open"
   },
   {
     "english_translation": "Checkbox: %s",
@@ -23704,11 +24052,11 @@
     "key": "narration.checkbox.usage.focused.uncheck"
   },
   {
-    "english_translation": "Left click to check",
+    "english_translation": "Left-click to check",
     "key": "narration.checkbox.usage.hovered.check"
   },
   {
-    "english_translation": "Left click to uncheck",
+    "english_translation": "Left-click to uncheck",
     "key": "narration.checkbox.usage.hovered.uncheck"
   },
   {
@@ -23716,12 +24064,76 @@
     "key": "narration.component_list.usage"
   },
   {
+    "english_translation": "%s %s",
+    "key": "narration.count_and_item"
+  },
+  {
+    "english_translation": "Disabled",
+    "key": "narration.crafter_slot.disabled"
+  },
+  {
+    "english_translation": "Press Enter to disable slot",
+    "key": "narration.crafter_slot.usage.focused.disable"
+  },
+  {
+    "english_translation": "Press Enter to enable slot",
+    "key": "narration.crafter_slot.usage.focused.enable"
+  },
+  {
+    "english_translation": "Left-click to disable slot",
+    "key": "narration.crafter_slot.usage.hovered.disable"
+  },
+  {
+    "english_translation": "Left-click to enable slot",
+    "key": "narration.crafter_slot.usage.hovered.enable"
+  },
+  {
+    "english_translation": "%s, %s",
+    "key": "narration.creative_item"
+  },
+  {
+    "english_translation": "%s, %s, %s",
+    "key": "narration.creative_item.located"
+  },
+  {
     "english_translation": "Press Enter to switch to %s",
     "key": "narration.cycle_button.usage.focused"
   },
   {
-    "english_translation": "Left click to switch to %s",
+    "english_translation": "Left-click to switch to %s",
     "key": "narration.cycle_button.usage.hovered"
+  },
+  {
+    "english_translation": "the arrow keys",
+    "key": "narration.group_navigation.usage.direction.any"
+  },
+  {
+    "english_translation": "the left or right arrow keys",
+    "key": "narration.group_navigation.usage.direction.horizontal"
+  },
+  {
+    "english_translation": "the up or down arrow keys",
+    "key": "narration.group_navigation.usage.direction.vertical"
+  },
+  {
+    "english_translation": "Press %s to go to another enchantment",
+    "key": "narration.group_navigation.usage.enchantment"
+  },
+  {
+    "english_translation": "Press %s to go to another pattern",
+    "key": "narration.group_navigation.usage.pattern"
+  },
+  {
+    "english_translation": "Press %s to go to another recipe",
+    "key": "narration.group_navigation.usage.recipe"
+  },
+  {
+    "english_translation": "Press %s to go to another slot",
+    "key": "narration.group_navigation.usage.slot"
+  },
+  {
+    "english_translation": "Press %s to go to another trade",
+    "key": "narration.group_navigation.usage.trade"
   },
   {
     "english_translation": "Item: %s",
@@ -23732,7 +24144,7 @@
     "key": "narration.link.usage.focused"
   },
   {
-    "english_translation": "Left click to follow the link",
+    "english_translation": "Left-click to follow the link",
     "key": "narration.link.usage.hovered"
   },
   {
@@ -23740,12 +24152,24 @@
     "key": "narration.recipe"
   },
   {
-    "english_translation": "Left click to select",
+    "english_translation": "Left-click to select",
     "key": "narration.recipe.usage"
   },
   {
-    "english_translation": "Right click to show more recipes",
+    "english_translation": "Press Escape to close",
+    "key": "narration.recipe.usage.close"
+  },
+  {
+    "english_translation": "Right-click to show more recipes",
     "key": "narration.recipe.usage.more"
+  },
+  {
+    "english_translation": "Press Control + Enter to show more recipes",
+    "key": "narration.recipe.usage.more.keyboard"
+  },
+  {
+    "english_translation": "Current page %1$s of %2$s",
+    "key": "narration.recipe_book.current_page"
   },
   {
     "english_translation": "Press the up and down buttons to move to another entry",
@@ -23762,6 +24186,130 @@
   {
     "english_translation": "Drag the slider to change its value",
     "key": "narration.slider.usage.hovered"
+  },
+  {
+    "english_translation": "Empty",
+    "key": "narration.slot.empty"
+  },
+  {
+    "english_translation": "Armor",
+    "key": "narration.slot.name.body"
+  },
+  {
+    "english_translation": "Carpet",
+    "key": "narration.slot.name.carpet"
+  },
+  {
+    "english_translation": "Chestplate",
+    "key": "narration.slot.name.chest"
+  },
+  {
+    "english_translation": "Boots",
+    "key": "narration.slot.name.feet"
+  },
+  {
+    "english_translation": "Fuel",
+    "key": "narration.slot.name.fuel"
+  },
+  {
+    "english_translation": "Helmet",
+    "key": "narration.slot.name.head"
+  },
+  {
+    "english_translation": "Ingredient",
+    "key": "narration.slot.name.ingredient"
+  },
+  {
+    "english_translation": "Leggings",
+    "key": "narration.slot.name.legs"
+  },
+  {
+    "english_translation": "Offhand",
+    "key": "narration.slot.name.offhand"
+  },
+  {
+    "english_translation": "Potion",
+    "key": "narration.slot.name.potion"
+  },
+  {
+    "english_translation": "Result",
+    "key": "narration.slot.name.result"
+  },
+  {
+    "english_translation": "Saddle",
+    "key": "narration.slot.name.saddle"
+  },
+  {
+    "english_translation": "%s, slot",
+    "key": "narration.slot.title"
+  },
+  {
+    "english_translation": "%s, %s slot",
+    "key": "narration.slot.title.named"
+  },
+  {
+    "english_translation": "%s, %s slot, %s",
+    "key": "narration.slot.title.named.located"
+  },
+  {
+    "english_translation": "Press Enter to destroy %s",
+    "key": "narration.slot.usage.focused.destroy"
+  },
+  {
+    "english_translation": "Press Enter to pick up",
+    "key": "narration.slot.usage.focused.pick_up"
+  },
+  {
+    "english_translation": "Press Enter to place %s",
+    "key": "narration.slot.usage.focused.place"
+  },
+  {
+    "english_translation": "Press Enter to store %s in %s",
+    "key": "narration.slot.usage.focused.store"
+  },
+  {
+    "english_translation": "Left-click to destroy %s",
+    "key": "narration.slot.usage.hovered.destroy"
+  },
+  {
+    "english_translation": "Left-click to pick up",
+    "key": "narration.slot.usage.hovered.pick_up"
+  },
+  {
+    "english_translation": "Left-click to place %s",
+    "key": "narration.slot.usage.hovered.place"
+  },
+  {
+    "english_translation": "Left-click to store %s in %s",
+    "key": "narration.slot.usage.hovered.store"
+  },
+  {
+    "english_translation": "Equipment",
+    "key": "narration.slot_group.equipment"
+  },
+  {
+    "english_translation": "Fuel",
+    "key": "narration.slot_group.fuel"
+  },
+  {
+    "english_translation": "Hotbar",
+    "key": "narration.slot_group.hotbar"
+  },
+  {
+    "english_translation": "Input",
+    "key": "narration.slot_group.input"
+  },
+  {
+    "english_translation": "Inventory",
+    "key": "narration.slot_group.inventory"
+  },
+  {
+    "english_translation": "Result",
+    "key": "narration.slot_group.result"
+  },
+  {
+    "english_translation": "Second input",
+    "key": "narration.slot_group.second_input"
   },
   {
     "english_translation": "Selected suggestion %s out of %s: %s",
@@ -23788,8 +24336,32 @@
     "key": "narration.suggestion.usage.fill.hidable"
   },
   {
-    "english_translation": "Press Ctrl and Tab to switch between tabs",
+    "english_translation": "bottom row",
+    "key": "narration.tab_navigation.bottom"
+  },
+  {
+    "english_translation": "Press Command and Tab to switch between tabs",
+    "key": "narration.tab_navigation.mac.usage"
+  },
+  {
+    "english_translation": "top row",
+    "key": "narration.tab_navigation.top"
+  },
+  {
+    "english_translation": "Press Control and Tab to switch between tabs",
     "key": "narration.tab_navigation.usage"
+  },
+  {
+    "english_translation": "Trade offer: %s for %s",
+    "key": "narration.trade_offer.one_cost"
+  },
+  {
+    "english_translation": "%s, out of stock",
+    "key": "narration.trade_offer.out_of_stock"
+  },
+  {
+    "english_translation": "Trade offer: %s and %s for %s",
+    "key": "narration.trade_offer.two_costs"
   },
   {
     "english_translation": "Accessibility",
@@ -23812,6 +24384,10 @@
     "key": "narrator.button.language"
   },
   {
+    "english_translation": "Recipe Book",
+    "key": "narrator.button.recipe_book"
+  },
+  {
     "english_translation": "%s is bound to %s",
     "key": "narrator.controls.bound"
   },
@@ -23832,6 +24408,10 @@
     "key": "narrator.loading"
   },
   {
+    "english_translation": "Column %s of %s, row %s of %s",
+    "key": "narrator.position.grid"
+  },
+  {
     "english_translation": "Selected list row %s out of %s",
     "key": "narrator.position.list"
   },
@@ -23844,8 +24424,20 @@
     "key": "narrator.position.screen"
   },
   {
+    "english_translation": "%s out of %s",
+    "key": "narrator.position.slot"
+  },
+  {
     "english_translation": "Selected tab %s out of %s",
     "key": "narrator.position.tab"
+  },
+  {
+    "english_translation": "%s out of %s",
+    "key": "narrator.position.tab.index"
+  },
+  {
+    "english_translation": "Selected %1$s tab %2$s",
+    "key": "narrator.position.tab.named"
   },
   {
     "english_translation": "Ready to play",
@@ -23996,11 +24588,11 @@
     "key": "options.accessibility.narrator_hotkey"
   },
   {
-    "english_translation": "Allows the Narrator to be toggled on and off with 'Cmd + B'.",
+    "english_translation": "Allows the Narrator to be toggled on and off with 'Command + B'.",
     "key": "options.accessibility.narrator_hotkey.mac.tooltip"
   },
   {
-    "english_translation": "Allows the Narrator to be toggled on and off with 'Ctrl + B'.",
+    "english_translation": "Allows the Narrator to be toggled on and off with 'Control + B'.",
     "key": "options.accessibility.narrator_hotkey.tooltip"
   },
   {
@@ -24044,7 +24636,7 @@
     "key": "options.allowFriendRequests"
   },
   {
-    "english_translation": "Allow other players to send you friend requests",
+    "english_translation": "Allow other players to send you friend requests.",
     "key": "options.allowFriendRequests.tooltip"
   },
   {
@@ -24256,7 +24848,7 @@
     "key": "options.credits_and_attribution"
   },
   {
-    "english_translation": "Right Click Emulation",
+    "english_translation": "Right-Click Emulation",
     "key": "options.ctrlClickEmulatesRightClick"
   },
   {
@@ -24296,7 +24888,7 @@
     "key": "options.darknessEffectScale.tooltip"
   },
   {
-    "english_translation": "Overrides the debug overlay with a different GUI scale than the rest of the game",
+    "english_translation": "Overrides the debug overlay with a different GUI scale than the rest of the game.",
     "key": "options.debugGuiScale.tooltip"
   },
   {
@@ -24352,7 +24944,7 @@
     "key": "options.directionalAudio"
   },
   {
-    "english_translation": "Classic Stereo sound.",
+    "english_translation": "Classic stereo sound.",
     "key": "options.directionalAudio.off.tooltip"
   },
   {
@@ -24416,7 +25008,7 @@
     "key": "options.fovEffectScale.tooltip"
   },
   {
-    "english_translation": "%s fps",
+    "english_translation": "%s FPS",
     "key": "options.framerate"
   },
   {
@@ -24460,7 +25052,7 @@
     "key": "options.fullscreen.current"
   },
   {
-    "english_translation": "%sx%s@%s (%sbit)",
+    "english_translation": "%sx%s@%s (%s-bit)",
     "key": "options.fullscreen.entry"
   },
   {
@@ -24476,7 +25068,7 @@
     "key": "options.fullscreen.resolution"
   },
   {
-    "english_translation": "Setting unavailable",
+    "english_translation": "Setting Unavailable",
     "key": "options.fullscreen.unavailable"
   },
   {
@@ -24584,12 +25176,8 @@
     "key": "options.graphicsApi.tooltip"
   },
   {
-    "english_translation": "Experimental. Might reduce performance or cause instability on some systems.",
-    "key": "options.graphicsApi.tooltip.vulkan"
-  },
-  {
-    "english_translation": "Prefer Vulkan (Experimental)",
-    "key": "options.graphicsApi.vulkan"
+    "english_translation": "Prefer Vulkan",
+    "key": "options.graphicsApi.vulkanNonExperimental"
   },
   {
     "english_translation": "GUI Scale",
@@ -24616,7 +25204,7 @@
     "key": "options.hideMatchedNames"
   },
   {
-    "english_translation": "3rd-party Servers may send chat messages in non-standard formats.\nWith this option on, hidden players will be matched based on chat sender names.",
+    "english_translation": "Third-party servers may send chat messages in non-standard formats.\nWith this option on, muted players will be matched based on chat sender names.",
     "key": "options.hideMatchedNames.tooltip"
   },
   {
@@ -24628,23 +25216,31 @@
     "key": "options.hideSplashTexts.tooltip"
   },
   {
+    "english_translation": "Improved Fog",
+    "key": "options.improvedFog"
+  },
+  {
+    "english_translation": "Blends the sky background with render distance-based fog to make the boundary between the terrain and the sky less visible. When disabled, the fog is a solid color.\nIf Improved Transparency is also enabled, the clouds will be blended with the fog as well.",
+    "key": "options.improvedFog.tooltip"
+  },
+  {
     "english_translation": "Improved Transparency",
     "key": "options.improvedTransparency"
   },
   {
-    "english_translation": "An experimental approach that uses an order-independent transparency algorithm to avoid graphical issues normally present when looking through multiple layers of translucent objects.\nThis will impact performance.",
-    "key": "options.improvedTransparency.oit.tooltip"
+    "english_translation": "An experimental approach that uses an order-independent transparency algorithm to avoid graphical issues normally present when looking through multiple layers of translucent objects.\nIf Improved Fog is also enabled, the clouds will be blended with render distance-based fog as well.\nThis will impact performance.",
+    "key": "options.improvedTransparency.oitWithCloudsInFog.tooltip"
   },
   {
     "english_translation": "In-Game Notification",
     "key": "options.inGameNotification"
   },
   {
-    "english_translation": "Show Friend notifications in-game",
+    "english_translation": "Show friend notifications in-game.",
     "key": "options.inGameNotification.tooltip"
   },
   {
-    "english_translation": "Reduce fps when",
+    "english_translation": "Reduce FPS When",
     "key": "options.inactivityFpsLimit"
   },
   {
@@ -24724,7 +25320,7 @@
     "key": "options.macFullscreenMenuVisibility"
   },
   {
-    "english_translation": "Whether the macOS Menu bar and Dock can be revealed by moving the mouse to the edge of the screen while in non-exclusive fullscreen.",
+    "english_translation": "Whether the macOS menu bar and Dock can be revealed by moving the mouse to the edge of the screen while in non-exclusive fullscreen.",
     "key": "options.macFullscreenMenuVisibility.tooltip"
   },
   {
@@ -24960,6 +25556,14 @@
     "key": "options.pixel_value"
   },
   {
+    "english_translation": "Prefer DXGI Present",
+    "key": "options.preferDXGIPresent.experimental"
+  },
+  {
+    "english_translation": "Experimental. Attempts to use DirectX to present the game, which may improve compatibility with some IMEs and better support variable refresh rates.",
+    "key": "options.preferDXGIPresent.tooltip.experimental"
+  },
+  {
     "english_translation": "Chunk Builder",
     "key": "options.prioritizeChunkUpdates"
   },
@@ -24992,7 +25596,7 @@
     "key": "options.quitShortcuts"
   },
   {
-    "english_translation": "Whether keyboard shortcuts can close the game. When off, Alt + F4 on Windows and Linux, and Cmd + Q on macOS, will no longer quit the game.",
+    "english_translation": "Whether keyboard shortcuts can close the game. When off, Alt + F4 on Windows and Linux, and Command + Q on macOS, will no longer quit the game.",
     "key": "options.quitShortcuts.tooltip"
   },
   {
@@ -25064,24 +25668,36 @@
     "key": "options.sharePresence.all"
   },
   {
-    "english_translation": "Friends can see what you're playing.",
-    "key": "options.sharePresence.all.tooltip"
+    "english_translation": "You will appear online and active",
+    "key": "options.sharePresence.all.description"
+  },
+  {
+    "english_translation": "Full visibility",
+    "key": "options.sharePresence.all.name"
   },
   {
     "english_translation": "Limited",
     "key": "options.sharePresence.limited"
   },
   {
-    "english_translation": "Friends can see when you're online, but not what you're playing.",
-    "key": "options.sharePresence.limited.tooltip"
+    "english_translation": "You will appear online",
+    "key": "options.sharePresence.limited.description"
+  },
+  {
+    "english_translation": "Limited visibility",
+    "key": "options.sharePresence.limited.name"
   },
   {
     "english_translation": "Hidden",
     "key": "options.sharePresence.none"
   },
   {
-    "english_translation": "Friends will always see you as offline.",
-    "key": "options.sharePresence.none.tooltip"
+    "english_translation": "You will appear offline",
+    "key": "options.sharePresence.none.description"
+  },
+  {
+    "english_translation": "No visibility",
+    "key": "options.sharePresence.none.name"
   },
   {
     "english_translation": "Closed Captions",
@@ -25212,7 +25828,7 @@
     "key": "options.vignette"
   },
   {
-    "english_translation": "This is a subtle texture over the game screen used for reducing brightness towards the edges of the screen and warning about the world border.",
+    "english_translation": "This is a subtle texture over the game screen used for reducing brightness toward the edges of the screen and warning about the world border.",
     "key": "options.vignette.tooltip"
   },
   {
@@ -25288,11 +25904,11 @@
     "key": "options.worldOptions.guest.command_access.disabled.commands.tooltip"
   },
   {
-    "english_translation": "Cannot change the command access of players joining your world when the world's multiplayer scope is set to \"Off\".",
+    "english_translation": "Cannot change the command access of players joining your world when \"LAN\" is set to \"OFF\".",
     "key": "options.worldOptions.guest.command_access.disabled.scope.tooltip"
   },
   {
-    "english_translation": "Controls whether players that join your world can use commands or not.",
+    "english_translation": "Controls whether players that join your world can use commands.",
     "key": "options.worldOptions.guest.command_access.tooltip"
   },
   {
@@ -25308,7 +25924,7 @@
     "key": "options.worldOptions.guest.force_game_mode.off.hardcore.tooltip"
   },
   {
-    "english_translation": "Cannot change this setting when the world's multiplayer scope is set to \"Off\".",
+    "english_translation": "Cannot change this setting when \"LAN\" is set to \"OFF\".",
     "key": "options.worldOptions.guest.force_game_mode.off.scope.tooltip"
   },
   {
@@ -25892,7 +26508,7 @@
     "key": "particle.invalidOptions"
   },
   {
-    "english_translation": "Unknown particle: %s",
+    "english_translation": "Unknown particle '%s'",
     "key": "particle.notFound"
   },
   {
@@ -26072,10 +26688,6 @@
     "key": "realms.configuration.region_preference.automatic_player"
   },
   {
-    "english_translation": "Unknown recipe: %s",
-    "key": "recipe.notFound"
-  },
-  {
     "english_translation": "Check your recipe book",
     "key": "recipe.toast.description"
   },
@@ -26084,8 +26696,52 @@
     "key": "recipe.toast.title"
   },
   {
+    "english_translation": "Blocks",
+    "key": "recipe_book_category.minecraft.blast_furnace_blocks"
+  },
+  {
+    "english_translation": "Miscellaneous",
+    "key": "recipe_book_category.minecraft.blast_furnace_misc"
+  },
+  {
+    "english_translation": "Building Blocks",
+    "key": "recipe_book_category.minecraft.crafting_building_blocks"
+  },
+  {
+    "english_translation": "Equipment",
+    "key": "recipe_book_category.minecraft.crafting_equipment"
+  },
+  {
+    "english_translation": "Miscellaneous",
+    "key": "recipe_book_category.minecraft.crafting_misc"
+  },
+  {
+    "english_translation": "Redstone",
+    "key": "recipe_book_category.minecraft.crafting_redstone"
+  },
+  {
+    "english_translation": "Blocks",
+    "key": "recipe_book_category.minecraft.furnace_blocks"
+  },
+  {
+    "english_translation": "Food",
+    "key": "recipe_book_category.minecraft.furnace_food"
+  },
+  {
+    "english_translation": "Miscellaneous",
+    "key": "recipe_book_category.minecraft.furnace_misc"
+  },
+  {
+    "english_translation": "Food",
+    "key": "recipe_book_category.minecraft.smoker_food"
+  },
+  {
     "english_translation": "Now Playing: %s",
     "key": "record.nowPlaying"
+  },
+  {
+    "english_translation": "Playing Next",
+    "key": "record.playingNext"
   },
   {
     "english_translation": "Report a Bug",
@@ -26194,6 +26850,10 @@
   {
     "english_translation": "You can't receive messages from players",
     "key": "restrictions_screen.permission.receive_player_messages.denied"
+  },
+  {
+    "english_translation": "You can only receive messages from friends",
+    "key": "restrictions_screen.permission.receive_player_messages.friends_only"
   },
   {
     "english_translation": "You can receive system messages from the server",
@@ -26308,7 +26968,7 @@
     "key": "selectWorld.backupQuestion.downgrade"
   },
   {
-    "english_translation": "Worlds using Experimental Settings are not supported",
+    "english_translation": "Worlds using experimental settings are not supported",
     "key": "selectWorld.backupQuestion.experimental"
   },
   {
@@ -26792,7 +27452,7 @@
     "key": "snbt.parser.invalid_character_name"
   },
   {
-    "english_translation": "Invalid Unicode character value: %s",
+    "english_translation": "Invalid Unicode character value '%s'",
     "key": "snbt.parser.invalid_codepoint"
   },
   {
@@ -26808,11 +27468,11 @@
     "key": "snbt.parser.leading_zero_not_allowed"
   },
   {
-    "english_translation": "No such operation: %s",
+    "english_translation": "No such operation '%s'",
     "key": "snbt.parser.no_such_operation"
   },
   {
-    "english_translation": "Failed to parse number: %s",
+    "english_translation": "Failed to parse number '%s'",
     "key": "snbt.parser.number_parse_failure"
   },
   {
@@ -27444,15 +28104,15 @@
     "key": "subtitles.block.amethyst_block.resonate"
   },
   {
-    "english_translation": "Anvil destroyed",
+    "english_translation": "Anvil breaks",
     "key": "subtitles.block.anvil.destroy"
   },
   {
-    "english_translation": "Anvil landed",
+    "english_translation": "Anvil lands",
     "key": "subtitles.block.anvil.land"
   },
   {
-    "english_translation": "Anvil used",
+    "english_translation": "Anvil is used",
     "key": "subtitles.block.anvil.use"
   },
   {
@@ -27476,7 +28136,7 @@
     "key": "subtitles.block.beacon.deactivate"
   },
   {
-    "english_translation": "Beacon power selected",
+    "english_translation": "Beacon power is selected",
     "key": "subtitles.block.beacon.power_select"
   },
   {
@@ -27524,6 +28184,10 @@
     "key": "subtitles.block.brewing_stand.brew"
   },
   {
+    "english_translation": "Brittle Ice cracks",
+    "key": "subtitles.block.brittle_ice.crack"
+  },
+  {
     "english_translation": "Bubbles pop",
     "key": "subtitles.block.bubble_column.bubble_pop"
   },
@@ -27568,7 +28232,7 @@
     "key": "subtitles.block.chest.close"
   },
   {
-    "english_translation": "Chest locked",
+    "english_translation": "Chest lock clangs",
     "key": "subtitles.block.chest.locked"
   },
   {
@@ -27588,11 +28252,11 @@
     "key": "subtitles.block.comparator.click"
   },
   {
-    "english_translation": "Composter emptied",
+    "english_translation": "Composter empties",
     "key": "subtitles.block.composter.empty"
   },
   {
-    "english_translation": "Composter filled",
+    "english_translation": "Composter is filled",
     "key": "subtitles.block.composter.fill"
   },
   {
@@ -27672,11 +28336,11 @@
     "key": "subtitles.block.decorated_pot.shatter"
   },
   {
-    "english_translation": "Dispensed item",
+    "english_translation": "Dispenser dispenses item",
     "key": "subtitles.block.dispenser.dispense"
   },
   {
-    "english_translation": "Dispenser failed",
+    "english_translation": "Dispenser fails",
     "key": "subtitles.block.dispenser.fail"
   },
   {
@@ -27704,7 +28368,7 @@
     "key": "subtitles.block.dry_grass.ambient"
   },
   {
-    "english_translation": "Enchanting Table used",
+    "english_translation": "Enchanting Table is used",
     "key": "subtitles.block.enchantment_table.use"
   },
   {
@@ -27732,7 +28396,7 @@
     "key": "subtitles.block.fire.ambient"
   },
   {
-    "english_translation": "Fire extinguished",
+    "english_translation": "Fire extinguishes",
     "key": "subtitles.block.fire.extinguish"
   },
   {
@@ -27764,15 +28428,15 @@
     "key": "subtitles.block.generic.hit"
   },
   {
-    "english_translation": "Block placed",
+    "english_translation": "Block is placed",
     "key": "subtitles.block.generic.place"
   },
   {
-    "english_translation": "Grindstone used",
+    "english_translation": "Grindstone is used",
     "key": "subtitles.block.grindstone.use"
   },
   {
-    "english_translation": "Plant cropped",
+    "english_translation": "Plant is cropped",
     "key": "subtitles.block.growing_plant.crop"
   },
   {
@@ -27780,8 +28444,20 @@
     "key": "subtitles.block.hanging_sign.waxed_interact_fail"
   },
   {
-    "english_translation": "Sliding down a honey block",
+    "english_translation": "Sliding down a Honey Block",
     "key": "subtitles.block.honey_block.slide"
+  },
+  {
+    "english_translation": "Ice resonates",
+    "key": "subtitles.block.ice.ambient"
+  },
+  {
+    "english_translation": "Ice Crystal chimes",
+    "key": "subtitles.block.ice_crystal.ambient"
+  },
+  {
+    "english_translation": "Icicle crashes down",
+    "key": "subtitles.block.icicle.land"
   },
   {
     "english_translation": "Lava pops",
@@ -27824,11 +28500,11 @@
     "key": "subtitles.block.pointed_dripstone.drip_water_into_cauldron"
   },
   {
-    "english_translation": "Stalactite crashes down",
+    "english_translation": "Pointed Dripstone crashes down",
     "key": "subtitles.block.pointed_dripstone.land"
   },
   {
-    "english_translation": "Leaves rustling",
+    "english_translation": "Leaves rustle",
     "key": "subtitles.block.poplar_leaves.ambient"
   },
   {
@@ -27920,7 +28596,7 @@
     "key": "subtitles.block.shelf.multi_swap"
   },
   {
-    "english_translation": "Item placed",
+    "english_translation": "Item is placed",
     "key": "subtitles.block.shelf.place_item"
   },
   {
@@ -27928,7 +28604,7 @@
     "key": "subtitles.block.shelf.single_swap"
   },
   {
-    "english_translation": "Item taken",
+    "english_translation": "Item is taken",
     "key": "subtitles.block.shelf.take_item"
   },
   {
@@ -27948,7 +28624,7 @@
     "key": "subtitles.block.sign.waxed_interact_fail"
   },
   {
-    "english_translation": "Smithing Table used",
+    "english_translation": "Smithing Table is used",
     "key": "subtitles.block.smithing_table.use"
   },
   {
@@ -27974,6 +28650,10 @@
   {
     "english_translation": "Straw Bed breaks",
     "key": "subtitles.block.straw_bed.break_leave"
+  },
+  {
+    "english_translation": "Sulfur Spike crashes down",
+    "key": "subtitles.block.sulfur_spike.land"
   },
   {
     "english_translation": "Berries pop",
@@ -28088,19 +28768,19 @@
     "key": "subtitles.block.wet_sponge.dries"
   },
   {
-    "english_translation": "Book placed",
+    "english_translation": "Book is placed",
     "key": "subtitles.chiseled_bookshelf.insert"
   },
   {
-    "english_translation": "Enchanted Book placed",
+    "english_translation": "Enchanted Book is placed",
     "key": "subtitles.chiseled_bookshelf.insert_enchanted"
   },
   {
-    "english_translation": "Book taken",
+    "english_translation": "Book is taken",
     "key": "subtitles.chiseled_bookshelf.take"
   },
   {
-    "english_translation": "Enchanted Book taken",
+    "english_translation": "Enchanted Book is taken",
     "key": "subtitles.chiseled_bookshelf.take_enchanted"
   },
   {
@@ -28120,7 +28800,7 @@
     "key": "subtitles.entity.allay.death"
   },
   {
-    "english_translation": "Allay hurts",
+    "english_translation": "Allay is hurt",
     "key": "subtitles.entity.allay.hurt"
   },
   {
@@ -28152,7 +28832,7 @@
     "key": "subtitles.entity.armadillo.eat"
   },
   {
-    "english_translation": "Armadillo hurts",
+    "english_translation": "Armadillo is hurt",
     "key": "subtitles.entity.armadillo.hurt"
   },
   {
@@ -28184,7 +28864,7 @@
     "key": "subtitles.entity.armadillo.unroll_start"
   },
   {
-    "english_translation": "Something fell",
+    "english_translation": "Something falls",
     "key": "subtitles.entity.armor_stand.fall"
   },
   {
@@ -28192,11 +28872,11 @@
     "key": "subtitles.entity.arrow.hit"
   },
   {
-    "english_translation": "Player hit",
+    "english_translation": "Player is hit",
     "key": "subtitles.entity.arrow.hit_player"
   },
   {
-    "english_translation": "Arrow fired",
+    "english_translation": "Bow fires",
     "key": "subtitles.entity.arrow.shoot"
   },
   {
@@ -28208,7 +28888,7 @@
     "key": "subtitles.entity.axolotl.death"
   },
   {
-    "english_translation": "Axolotl hurts",
+    "english_translation": "Axolotl is hurt",
     "key": "subtitles.entity.axolotl.hurt"
   },
   {
@@ -28248,7 +28928,7 @@
     "key": "subtitles.entity.baby_cat.hiss"
   },
   {
-    "english_translation": "Kitten hurts",
+    "english_translation": "Kitten is hurt",
     "key": "subtitles.entity.baby_cat.hurt"
   },
   {
@@ -28264,7 +28944,7 @@
     "key": "subtitles.entity.baby_chicken.death"
   },
   {
-    "english_translation": "Chick hurts",
+    "english_translation": "Chick is hurt",
     "key": "subtitles.entity.baby_chicken.hurt"
   },
   {
@@ -28288,7 +28968,7 @@
     "key": "subtitles.entity.baby_horse.eat"
   },
   {
-    "english_translation": "Foal hurts",
+    "english_translation": "Foal is hurt",
     "key": "subtitles.entity.baby_horse.hurt"
   },
   {
@@ -28312,11 +28992,11 @@
     "key": "subtitles.entity.baby_nautilus.eat"
   },
   {
-    "english_translation": "Baby Nautilus hurts",
+    "english_translation": "Baby Nautilus is hurt",
     "key": "subtitles.entity.baby_nautilus.hurt"
   },
   {
-    "english_translation": "Baby Nautilus hurts",
+    "english_translation": "Baby Nautilus is hurt",
     "key": "subtitles.entity.baby_nautilus.hurt_land"
   },
   {
@@ -28336,7 +29016,7 @@
     "key": "subtitles.entity.baby_pig.eat"
   },
   {
-    "english_translation": "Baby Pig hurts",
+    "english_translation": "Baby Pig is hurt",
     "key": "subtitles.entity.baby_pig.hurt"
   },
   {
@@ -28352,7 +29032,7 @@
     "key": "subtitles.entity.baby_wolf.growl"
   },
   {
-    "english_translation": "Puppy hurts",
+    "english_translation": "Puppy is hurt",
     "key": "subtitles.entity.baby_wolf.hurt"
   },
   {
@@ -28372,7 +29052,7 @@
     "key": "subtitles.entity.bat.death"
   },
   {
-    "english_translation": "Bat hurts",
+    "english_translation": "Bat is hurt",
     "key": "subtitles.entity.bat.hurt"
   },
   {
@@ -28388,7 +29068,7 @@
     "key": "subtitles.entity.bee.death"
   },
   {
-    "english_translation": "Bee hurts",
+    "english_translation": "Bee is hurt",
     "key": "subtitles.entity.bee.hurt"
   },
   {
@@ -28420,7 +29100,7 @@
     "key": "subtitles.entity.blaze.death"
   },
   {
-    "english_translation": "Blaze hurts",
+    "english_translation": "Blaze is hurt",
     "key": "subtitles.entity.blaze.hurt"
   },
   {
@@ -28444,7 +29124,7 @@
     "key": "subtitles.entity.bogged.death"
   },
   {
-    "english_translation": "Bogged hurts",
+    "english_translation": "Bogged is hurt",
     "key": "subtitles.entity.bogged.hurt"
   },
   {
@@ -28460,7 +29140,7 @@
     "key": "subtitles.entity.breeze.deflect"
   },
   {
-    "english_translation": "Breeze hurts",
+    "english_translation": "Breeze is hurt",
     "key": "subtitles.entity.breeze.hurt"
   },
   {
@@ -28520,11 +29200,11 @@
     "key": "subtitles.entity.camel.eat"
   },
   {
-    "english_translation": "Camel hurts",
+    "english_translation": "Camel is hurt",
     "key": "subtitles.entity.camel.hurt"
   },
   {
-    "english_translation": "Saddle equips",
+    "english_translation": "Saddle is equipped",
     "key": "subtitles.entity.camel.saddle"
   },
   {
@@ -28556,11 +29236,11 @@
     "key": "subtitles.entity.camel_husk.eat"
   },
   {
-    "english_translation": "Camel Husk hurts",
+    "english_translation": "Camel Husk is hurt",
     "key": "subtitles.entity.camel_husk.hurt"
   },
   {
-    "english_translation": "Saddle equips",
+    "english_translation": "Saddle is equipped",
     "key": "subtitles.entity.camel_husk.saddle"
   },
   {
@@ -28592,7 +29272,7 @@
     "key": "subtitles.entity.cat.hiss"
   },
   {
-    "english_translation": "Cat hurts",
+    "english_translation": "Cat is hurt",
     "key": "subtitles.entity.cat.hurt"
   },
   {
@@ -28612,7 +29292,7 @@
     "key": "subtitles.entity.chicken.egg"
   },
   {
-    "english_translation": "Chicken hurts",
+    "english_translation": "Chicken is hurt",
     "key": "subtitles.entity.chicken.hurt"
   },
   {
@@ -28624,7 +29304,7 @@
     "key": "subtitles.entity.cod.flop"
   },
   {
-    "english_translation": "Cod hurts",
+    "english_translation": "Cod is hurt",
     "key": "subtitles.entity.cod.hurt"
   },
   {
@@ -28632,7 +29312,7 @@
     "key": "subtitles.entity.copper_golem.death"
   },
   {
-    "english_translation": "Copper Golem hurts",
+    "english_translation": "Copper Golem is hurt",
     "key": "subtitles.entity.copper_golem.hurt"
   },
   {
@@ -28668,7 +29348,7 @@
     "key": "subtitles.entity.copper_golem_oxidized.death"
   },
   {
-    "english_translation": "Copper Golem hurts",
+    "english_translation": "Copper Golem is hurt",
     "key": "subtitles.entity.copper_golem_oxidized.hurt"
   },
   {
@@ -28680,7 +29360,7 @@
     "key": "subtitles.entity.copper_golem_weathered.death"
   },
   {
-    "english_translation": "Copper Golem hurts",
+    "english_translation": "Copper Golem is hurt",
     "key": "subtitles.entity.copper_golem_weathered.hurt"
   },
   {
@@ -28696,7 +29376,7 @@
     "key": "subtitles.entity.cow.death"
   },
   {
-    "english_translation": "Cow hurts",
+    "english_translation": "Cow is hurt",
     "key": "subtitles.entity.cow.hurt"
   },
   {
@@ -28748,7 +29428,7 @@
     "key": "subtitles.entity.creeper.death"
   },
   {
-    "english_translation": "Creeper hurts",
+    "english_translation": "Creeper is hurt",
     "key": "subtitles.entity.creeper.hurt"
   },
   {
@@ -28792,7 +29472,7 @@
     "key": "subtitles.entity.dolphin.eat"
   },
   {
-    "english_translation": "Dolphin hurts",
+    "english_translation": "Dolphin is hurt",
     "key": "subtitles.entity.dolphin.hurt"
   },
   {
@@ -28820,7 +29500,7 @@
     "key": "subtitles.entity.donkey.angry"
   },
   {
-    "english_translation": "Donkey Chest equips",
+    "english_translation": "Donkey Chest is equipped",
     "key": "subtitles.entity.donkey.chest"
   },
   {
@@ -28832,7 +29512,7 @@
     "key": "subtitles.entity.donkey.eat"
   },
   {
-    "english_translation": "Donkey hurts",
+    "english_translation": "Donkey is hurt",
     "key": "subtitles.entity.donkey.hurt"
   },
   {
@@ -28848,11 +29528,15 @@
     "key": "subtitles.entity.drowned.ambient_water"
   },
   {
+    "english_translation": "Drowned converts to Zombie",
+    "key": "subtitles.entity.drowned.converted_to_zombie"
+  },
+  {
     "english_translation": "Drowned dies",
     "key": "subtitles.entity.drowned.death"
   },
   {
-    "english_translation": "Drowned hurts",
+    "english_translation": "Drowned is hurt",
     "key": "subtitles.entity.drowned.hurt"
   },
   {
@@ -28888,7 +29572,7 @@
     "key": "subtitles.entity.elder_guardian.flop"
   },
   {
-    "english_translation": "Elder Guardian hurts",
+    "english_translation": "Elder Guardian is hurt",
     "key": "subtitles.entity.elder_guardian.hurt"
   },
   {
@@ -28908,7 +29592,7 @@
     "key": "subtitles.entity.ender_dragon.growl"
   },
   {
-    "english_translation": "Dragon hurts",
+    "english_translation": "Dragon is hurt",
     "key": "subtitles.entity.ender_dragon.hurt"
   },
   {
@@ -28936,7 +29620,7 @@
     "key": "subtitles.entity.enderman.death"
   },
   {
-    "english_translation": "Enderman hurts",
+    "english_translation": "Enderman is hurt",
     "key": "subtitles.entity.enderman.hurt"
   },
   {
@@ -28960,7 +29644,7 @@
     "key": "subtitles.entity.endermite.death"
   },
   {
-    "english_translation": "Endermite hurts",
+    "english_translation": "Endermite is hurt",
     "key": "subtitles.entity.endermite.hurt"
   },
   {
@@ -28980,7 +29664,7 @@
     "key": "subtitles.entity.evoker.death"
   },
   {
-    "english_translation": "Evoker hurts",
+    "english_translation": "Evoker is hurt",
     "key": "subtitles.entity.evoker.hurt"
   },
   {
@@ -28988,11 +29672,11 @@
     "key": "subtitles.entity.evoker.prepare_attack"
   },
   {
-    "english_translation": "Evoker prepares summoning",
+    "english_translation": "Evoker prepares to summon",
     "key": "subtitles.entity.evoker.prepare_summon"
   },
   {
-    "english_translation": "Evoker prepares charming",
+    "english_translation": "Evoker prepares to charm",
     "key": "subtitles.entity.evoker.prepare_wololo"
   },
   {
@@ -29020,7 +29704,7 @@
     "key": "subtitles.entity.fish.swim"
   },
   {
-    "english_translation": "Bobber retrieved",
+    "english_translation": "Bobber is retrieved",
     "key": "subtitles.entity.fishing_bobber.retrieve"
   },
   {
@@ -29028,11 +29712,11 @@
     "key": "subtitles.entity.fishing_bobber.splash"
   },
   {
-    "english_translation": "Bobber thrown",
+    "english_translation": "Bobber is thrown",
     "key": "subtitles.entity.fishing_bobber.throw"
   },
   {
-    "english_translation": "Fox angers",
+    "english_translation": "Fox gets angry",
     "key": "subtitles.entity.fox.aggro"
   },
   {
@@ -29052,7 +29736,7 @@
     "key": "subtitles.entity.fox.eat"
   },
   {
-    "english_translation": "Fox hurts",
+    "english_translation": "Fox is hurt",
     "key": "subtitles.entity.fox.hurt"
   },
   {
@@ -29088,7 +29772,7 @@
     "key": "subtitles.entity.frog.eat"
   },
   {
-    "english_translation": "Frog hurts",
+    "english_translation": "Frog is hurt",
     "key": "subtitles.entity.frog.hurt"
   },
   {
@@ -29100,27 +29784,47 @@
     "key": "subtitles.entity.frog.long_jump"
   },
   {
-    "english_translation": "Something fell",
+    "english_translation": "Frostbite groans",
+    "key": "subtitles.entity.frostbite.ambient"
+  },
+  {
+    "english_translation": "Frostbite converts to Zombie",
+    "key": "subtitles.entity.frostbite.converted_to_zombie"
+  },
+  {
+    "english_translation": "Frostbite dies",
+    "key": "subtitles.entity.frostbite.death"
+  },
+  {
+    "english_translation": "Frostbite is hurt",
+    "key": "subtitles.entity.frostbite.hurt"
+  },
+  {
+    "english_translation": "Frostbite throws",
+    "key": "subtitles.entity.frostbite.throw"
+  },
+  {
+    "english_translation": "Something falls",
     "key": "subtitles.entity.generic.big_fall"
   },
   {
-    "english_translation": "Burning",
+    "english_translation": "Something burns",
     "key": "subtitles.entity.generic.burn"
   },
   {
-    "english_translation": "Dying",
+    "english_translation": "Something dies",
     "key": "subtitles.entity.generic.death"
   },
   {
-    "english_translation": "Sipping",
+    "english_translation": "Something sips",
     "key": "subtitles.entity.generic.drink"
   },
   {
-    "english_translation": "Eating",
+    "english_translation": "Something eats",
     "key": "subtitles.entity.generic.eat"
   },
   {
-    "english_translation": "Explosion",
+    "english_translation": "Something explodes",
     "key": "subtitles.entity.generic.explode"
   },
   {
@@ -29128,7 +29832,7 @@
     "key": "subtitles.entity.generic.extinguish_fire"
   },
   {
-    "english_translation": "Something hurts",
+    "english_translation": "Something is hurt",
     "key": "subtitles.entity.generic.hurt"
   },
   {
@@ -29136,11 +29840,11 @@
     "key": "subtitles.entity.generic.small_fall"
   },
   {
-    "english_translation": "Splashing",
+    "english_translation": "Something splashes",
     "key": "subtitles.entity.generic.splash"
   },
   {
-    "english_translation": "Swimming",
+    "english_translation": "Something swims",
     "key": "subtitles.entity.generic.swim"
   },
   {
@@ -29152,7 +29856,7 @@
     "key": "subtitles.entity.ghast.death"
   },
   {
-    "english_translation": "Ghast hurts",
+    "english_translation": "Ghast is hurt",
     "key": "subtitles.entity.ghast.hurt"
   },
   {
@@ -29168,7 +29872,7 @@
     "key": "subtitles.entity.ghastling.death"
   },
   {
-    "english_translation": "Ghastling hurts",
+    "english_translation": "Ghastling is hurt",
     "key": "subtitles.entity.ghastling.hurt"
   },
   {
@@ -29176,15 +29880,15 @@
     "key": "subtitles.entity.ghastling.spawn"
   },
   {
-    "english_translation": "Glow Item Frame fills",
+    "english_translation": "Glow Item Frame is filled",
     "key": "subtitles.entity.glow_item_frame.add_item"
   },
   {
-    "english_translation": "Glow Item Frame broken",
+    "english_translation": "Glow Item Frame breaks",
     "key": "subtitles.entity.glow_item_frame.break"
   },
   {
-    "english_translation": "Glow Item Frame placed",
+    "english_translation": "Glow Item Frame is placed",
     "key": "subtitles.entity.glow_item_frame.place"
   },
   {
@@ -29204,7 +29908,7 @@
     "key": "subtitles.entity.glow_squid.death"
   },
   {
-    "english_translation": "Glow Squid hurts",
+    "english_translation": "Glow Squid is hurt",
     "key": "subtitles.entity.glow_squid.hurt"
   },
   {
@@ -29228,7 +29932,7 @@
     "key": "subtitles.entity.goat.horn_break"
   },
   {
-    "english_translation": "Goat hurts",
+    "english_translation": "Goat is hurt",
     "key": "subtitles.entity.goat.hurt"
   },
   {
@@ -29272,7 +29976,7 @@
     "key": "subtitles.entity.guardian.flop"
   },
   {
-    "english_translation": "Guardian hurts",
+    "english_translation": "Guardian is hurt",
     "key": "subtitles.entity.guardian.hurt"
   },
   {
@@ -29284,7 +29988,7 @@
     "key": "subtitles.entity.happy_ghast.death"
   },
   {
-    "english_translation": "Harness equips",
+    "english_translation": "Harness is equipped",
     "key": "subtitles.entity.happy_ghast.equip"
   },
   {
@@ -29296,7 +30000,7 @@
     "key": "subtitles.entity.happy_ghast.harness_goggles_up"
   },
   {
-    "english_translation": "Happy Ghast hurts",
+    "english_translation": "Happy Ghast is hurt",
     "key": "subtitles.entity.happy_ghast.hurt"
   },
   {
@@ -29304,7 +30008,7 @@
     "key": "subtitles.entity.happy_ghast.riding"
   },
   {
-    "english_translation": "Harness unequips",
+    "english_translation": "Harness is unequipped",
     "key": "subtitles.entity.happy_ghast.unequip"
   },
   {
@@ -29328,7 +30032,7 @@
     "key": "subtitles.entity.hoglin.death"
   },
   {
-    "english_translation": "Hoglin hurts",
+    "english_translation": "Hoglin is hurt",
     "key": "subtitles.entity.hoglin.hurt"
   },
   {
@@ -29344,7 +30048,7 @@
     "key": "subtitles.entity.horse.angry"
   },
   {
-    "english_translation": "Horse armor equips",
+    "english_translation": "Horse armor is equipped",
     "key": "subtitles.entity.horse.armor"
   },
   {
@@ -29364,7 +30068,7 @@
     "key": "subtitles.entity.horse.gallop"
   },
   {
-    "english_translation": "Horse hurts",
+    "english_translation": "Horse is hurt",
     "key": "subtitles.entity.horse.hurt"
   },
   {
@@ -29372,7 +30076,7 @@
     "key": "subtitles.entity.horse.jump"
   },
   {
-    "english_translation": "Saddle equips",
+    "english_translation": "Saddle is equipped",
     "key": "subtitles.entity.horse.saddle"
   },
   {
@@ -29388,8 +30092,16 @@
     "key": "subtitles.entity.husk.death"
   },
   {
-    "english_translation": "Husk hurts",
+    "english_translation": "Husk is hurt",
     "key": "subtitles.entity.husk.hurt"
+  },
+  {
+    "english_translation": "Ice Ball hits",
+    "key": "subtitles.entity.ice_ball.break"
+  },
+  {
+    "english_translation": "Ice Ball is thrown",
+    "key": "subtitles.entity.ice_ball.throw"
   },
   {
     "english_translation": "Illusioner murmurs",
@@ -29404,7 +30116,7 @@
     "key": "subtitles.entity.illusioner.death"
   },
   {
-    "english_translation": "Illusioner hurts",
+    "english_translation": "Illusioner is hurt",
     "key": "subtitles.entity.illusioner.hurt"
   },
   {
@@ -29432,11 +30144,11 @@
     "key": "subtitles.entity.iron_golem.death"
   },
   {
-    "english_translation": "Iron Golem hurts",
+    "english_translation": "Iron Golem is hurt",
     "key": "subtitles.entity.iron_golem.hurt"
   },
   {
-    "english_translation": "Iron Golem repaired",
+    "english_translation": "Iron Golem is repaired",
     "key": "subtitles.entity.iron_golem.repair"
   },
   {
@@ -29448,15 +30160,15 @@
     "key": "subtitles.entity.item.pickup"
   },
   {
-    "english_translation": "Item Frame fills",
+    "english_translation": "Item Frame is filled",
     "key": "subtitles.entity.item_frame.add_item"
   },
   {
-    "english_translation": "Item Frame broken",
+    "english_translation": "Item Frame breaks",
     "key": "subtitles.entity.item_frame.break"
   },
   {
-    "english_translation": "Item Frame placed",
+    "english_translation": "Item Frame is placed",
     "key": "subtitles.entity.item_frame.place"
   },
   {
@@ -29484,7 +30196,7 @@
     "key": "subtitles.entity.llama.angry"
   },
   {
-    "english_translation": "Llama Chest equips",
+    "english_translation": "Llama Chest is equipped",
     "key": "subtitles.entity.llama.chest"
   },
   {
@@ -29496,7 +30208,7 @@
     "key": "subtitles.entity.llama.eat"
   },
   {
-    "english_translation": "Llama hurts",
+    "english_translation": "Llama is hurt",
     "key": "subtitles.entity.llama.hurt"
   },
   {
@@ -29512,7 +30224,7 @@
     "key": "subtitles.entity.magma_cube.death"
   },
   {
-    "english_translation": "Magma Cube hurts",
+    "english_translation": "Magma Cube is hurt",
     "key": "subtitles.entity.magma_cube.hurt"
   },
   {
@@ -29548,7 +30260,7 @@
     "key": "subtitles.entity.mule.angry"
   },
   {
-    "english_translation": "Mule Chest equips",
+    "english_translation": "Mule Chest is equipped",
     "key": "subtitles.entity.mule.chest"
   },
   {
@@ -29560,7 +30272,7 @@
     "key": "subtitles.entity.mule.eat"
   },
   {
-    "english_translation": "Mule hurts",
+    "english_translation": "Mule is hurt",
     "key": "subtitles.entity.mule.hurt"
   },
   {
@@ -29604,11 +30316,11 @@
     "key": "subtitles.entity.nautilus.eat"
   },
   {
-    "english_translation": "Nautilus hurts",
+    "english_translation": "Nautilus is hurt",
     "key": "subtitles.entity.nautilus.hurt"
   },
   {
-    "english_translation": "Nautilus hurts",
+    "english_translation": "Nautilus is hurt",
     "key": "subtitles.entity.nautilus.hurt_land"
   },
   {
@@ -29620,11 +30332,11 @@
     "key": "subtitles.entity.nautilus.swim"
   },
   {
-    "english_translation": "Painting broken",
+    "english_translation": "Painting breaks",
     "key": "subtitles.entity.painting.break"
   },
   {
-    "english_translation": "Painting placed",
+    "english_translation": "Painting is placed",
     "key": "subtitles.entity.painting.place"
   },
   {
@@ -29652,7 +30364,7 @@
     "key": "subtitles.entity.panda.eat"
   },
   {
-    "english_translation": "Panda hurts",
+    "english_translation": "Panda is hurt",
     "key": "subtitles.entity.panda.hurt"
   },
   {
@@ -29676,7 +30388,7 @@
     "key": "subtitles.entity.parched.death"
   },
   {
-    "english_translation": "Parched hurts",
+    "english_translation": "Parched is hurt",
     "key": "subtitles.entity.parched.hurt"
   },
   {
@@ -29696,7 +30408,7 @@
     "key": "subtitles.entity.parrot.fly"
   },
   {
-    "english_translation": "Parrot hurts",
+    "english_translation": "Parrot is hurt",
     "key": "subtitles.entity.parrot.hurts"
   },
   {
@@ -29742,6 +30454,10 @@
   {
     "english_translation": "Parrot murmurs",
     "key": "subtitles.entity.parrot.imitate.evoker"
+  },
+  {
+    "english_translation": "Parrot groans",
+    "key": "subtitles.entity.parrot.imitate.frostbite"
   },
   {
     "english_translation": "Parrot cries",
@@ -29832,7 +30548,7 @@
     "key": "subtitles.entity.parrot.imitate.witch"
   },
   {
-    "english_translation": "Parrot angers",
+    "english_translation": "Parrot gets angry",
     "key": "subtitles.entity.parrot.imitate.wither"
   },
   {
@@ -29876,7 +30592,7 @@
     "key": "subtitles.entity.phantom.flap"
   },
   {
-    "english_translation": "Phantom hurts",
+    "english_translation": "Phantom is hurt",
     "key": "subtitles.entity.phantom.hurt"
   },
   {
@@ -29896,11 +30612,11 @@
     "key": "subtitles.entity.pig.eat"
   },
   {
-    "english_translation": "Pig hurts",
+    "english_translation": "Pig is hurt",
     "key": "subtitles.entity.pig.hurt"
   },
   {
-    "english_translation": "Saddle equips",
+    "english_translation": "Saddle is equipped",
     "key": "subtitles.entity.pig.saddle"
   },
   {
@@ -29928,7 +30644,7 @@
     "key": "subtitles.entity.piglin.death"
   },
   {
-    "english_translation": "Piglin hurts",
+    "english_translation": "Piglin is hurt",
     "key": "subtitles.entity.piglin.hurt"
   },
   {
@@ -29956,7 +30672,7 @@
     "key": "subtitles.entity.piglin_brute.death"
   },
   {
-    "english_translation": "Piglin Brute hurts",
+    "english_translation": "Piglin Brute is hurt",
     "key": "subtitles.entity.piglin_brute.hurt"
   },
   {
@@ -29972,7 +30688,7 @@
     "key": "subtitles.entity.pillager.death"
   },
   {
-    "english_translation": "Pillager hurts",
+    "english_translation": "Pillager is hurt",
     "key": "subtitles.entity.pillager.hurt"
   },
   {
@@ -29996,7 +30712,7 @@
     "key": "subtitles.entity.player.attack.weak"
   },
   {
-    "english_translation": "Burp",
+    "english_translation": "Player burps",
     "key": "subtitles.entity.player.burp"
   },
   {
@@ -30008,15 +30724,15 @@
     "key": "subtitles.entity.player.freeze_hurt"
   },
   {
-    "english_translation": "Player hurts",
+    "english_translation": "Player is hurt",
     "key": "subtitles.entity.player.hurt"
   },
   {
-    "english_translation": "Player drowning",
+    "english_translation": "Player is drowning",
     "key": "subtitles.entity.player.hurt_drown"
   },
   {
-    "english_translation": "Player burns",
+    "english_translation": "Player is burning",
     "key": "subtitles.entity.player.hurt_on_fire"
   },
   {
@@ -30040,7 +30756,7 @@
     "key": "subtitles.entity.polar_bear.death"
   },
   {
-    "english_translation": "Polar Bear hurts",
+    "english_translation": "Polar Bear is hurt",
     "key": "subtitles.entity.polar_bear.hurt"
   },
   {
@@ -30052,7 +30768,7 @@
     "key": "subtitles.entity.potion.splash"
   },
   {
-    "english_translation": "Bottle thrown",
+    "english_translation": "Bottle is thrown",
     "key": "subtitles.entity.potion.throw"
   },
   {
@@ -30072,7 +30788,7 @@
     "key": "subtitles.entity.puffer_fish.flop"
   },
   {
-    "english_translation": "Pufferfish hurts",
+    "english_translation": "Pufferfish is hurt",
     "key": "subtitles.entity.puffer_fish.hurt"
   },
   {
@@ -30092,7 +30808,7 @@
     "key": "subtitles.entity.rabbit.death"
   },
   {
-    "english_translation": "Rabbit hurts",
+    "english_translation": "Rabbit is hurt",
     "key": "subtitles.entity.rabbit.hurt"
   },
   {
@@ -30116,7 +30832,7 @@
     "key": "subtitles.entity.ravager.death"
   },
   {
-    "english_translation": "Ravager hurts",
+    "english_translation": "Ravager is hurt",
     "key": "subtitles.entity.ravager.hurt"
   },
   {
@@ -30136,7 +30852,7 @@
     "key": "subtitles.entity.salmon.flop"
   },
   {
-    "english_translation": "Salmon hurts",
+    "english_translation": "Salmon is hurt",
     "key": "subtitles.entity.salmon.hurt"
   },
   {
@@ -30148,7 +30864,7 @@
     "key": "subtitles.entity.sheep.death"
   },
   {
-    "english_translation": "Sheep hurts",
+    "english_translation": "Sheep is hurt",
     "key": "subtitles.entity.sheep.hurt"
   },
   {
@@ -30164,7 +30880,7 @@
     "key": "subtitles.entity.shulker.death"
   },
   {
-    "english_translation": "Shulker hurts",
+    "english_translation": "Shulker is hurt",
     "key": "subtitles.entity.shulker.hurt"
   },
   {
@@ -30196,7 +30912,7 @@
     "key": "subtitles.entity.silverfish.death"
   },
   {
-    "english_translation": "Silverfish hurts",
+    "english_translation": "Silverfish is hurt",
     "key": "subtitles.entity.silverfish.hurt"
   },
   {
@@ -30212,7 +30928,7 @@
     "key": "subtitles.entity.skeleton.death"
   },
   {
-    "english_translation": "Skeleton hurts",
+    "english_translation": "Skeleton is hurt",
     "key": "subtitles.entity.skeleton.hurt"
   },
   {
@@ -30228,7 +30944,7 @@
     "key": "subtitles.entity.skeleton_horse.death"
   },
   {
-    "english_translation": "Skeleton Horse hurts",
+    "english_translation": "Skeleton Horse is hurt",
     "key": "subtitles.entity.skeleton_horse.hurt"
   },
   {
@@ -30248,7 +30964,7 @@
     "key": "subtitles.entity.slime.death"
   },
   {
-    "english_translation": "Slime hurts",
+    "english_translation": "Slime is hurt",
     "key": "subtitles.entity.slime.hurt"
   },
   {
@@ -30264,7 +30980,7 @@
     "key": "subtitles.entity.small_sulfur_cube.eat"
   },
   {
-    "english_translation": "Small Sulfur Cube hurts",
+    "english_translation": "Small Sulfur Cube is hurt",
     "key": "subtitles.entity.small_sulfur_cube.hurt"
   },
   {
@@ -30296,7 +31012,7 @@
     "key": "subtitles.entity.sniffer.happy"
   },
   {
-    "english_translation": "Sniffer hurts",
+    "english_translation": "Sniffer is hurt",
     "key": "subtitles.entity.sniffer.hurt"
   },
   {
@@ -30320,8 +31036,12 @@
     "key": "subtitles.entity.snow_golem.death"
   },
   {
-    "english_translation": "Snow Golem hurts",
+    "english_translation": "Snow Golem is hurt",
     "key": "subtitles.entity.snow_golem.hurt"
+  },
+  {
+    "english_translation": "Snow Golem throws",
+    "key": "subtitles.entity.snow_golem.shoot"
   },
   {
     "english_translation": "Snowball flies",
@@ -30336,7 +31056,7 @@
     "key": "subtitles.entity.spider.death"
   },
   {
-    "english_translation": "Spider hurts",
+    "english_translation": "Spider is hurt",
     "key": "subtitles.entity.spider.hurt"
   },
   {
@@ -30348,7 +31068,7 @@
     "key": "subtitles.entity.squid.death"
   },
   {
-    "english_translation": "Squid hurts",
+    "english_translation": "Squid is hurt",
     "key": "subtitles.entity.squid.hurt"
   },
   {
@@ -30364,7 +31084,7 @@
     "key": "subtitles.entity.stray.death"
   },
   {
-    "english_translation": "Stray hurts",
+    "english_translation": "Stray is hurt",
     "key": "subtitles.entity.stray.hurt"
   },
   {
@@ -30380,7 +31100,7 @@
     "key": "subtitles.entity.strider.happy"
   },
   {
-    "english_translation": "Strider hurts",
+    "english_translation": "Strider is hurt",
     "key": "subtitles.entity.strider.hurt"
   },
   {
@@ -30412,7 +31132,7 @@
     "key": "subtitles.entity.sulfur_cube.hit"
   },
   {
-    "english_translation": "Sulfur Cube hurts",
+    "english_translation": "Sulfur Cube is hurt",
     "key": "subtitles.entity.sulfur_cube.hurt"
   },
   {
@@ -30440,7 +31160,7 @@
     "key": "subtitles.entity.tadpole.grow_up"
   },
   {
-    "english_translation": "Tadpole hurts",
+    "english_translation": "Tadpole is hurt",
     "key": "subtitles.entity.tadpole.hurt"
   },
   {
@@ -30456,7 +31176,7 @@
     "key": "subtitles.entity.tropical_fish.flop"
   },
   {
-    "english_translation": "Tropical Fish hurts",
+    "english_translation": "Tropical Fish is hurt",
     "key": "subtitles.entity.tropical_fish.hurt"
   },
   {
@@ -30484,11 +31204,11 @@
     "key": "subtitles.entity.turtle.egg_hatch"
   },
   {
-    "english_translation": "Turtle hurts",
+    "english_translation": "Turtle is hurt",
     "key": "subtitles.entity.turtle.hurt"
   },
   {
-    "english_translation": "Baby Turtle hurts",
+    "english_translation": "Baby Turtle is hurt",
     "key": "subtitles.entity.turtle.hurt_baby"
   },
   {
@@ -30520,7 +31240,7 @@
     "key": "subtitles.entity.vex.death"
   },
   {
-    "english_translation": "Vex hurts",
+    "english_translation": "Vex is hurt",
     "key": "subtitles.entity.vex.hurt"
   },
   {
@@ -30536,7 +31256,7 @@
     "key": "subtitles.entity.villager.death"
   },
   {
-    "english_translation": "Villager hurts",
+    "english_translation": "Villager is hurt",
     "key": "subtitles.entity.villager.hurt"
   },
   {
@@ -30616,7 +31336,7 @@
     "key": "subtitles.entity.vindicator.death"
   },
   {
-    "english_translation": "Vindicator hurts",
+    "english_translation": "Vindicator is hurt",
     "key": "subtitles.entity.vindicator.hurt"
   },
   {
@@ -30640,7 +31360,7 @@
     "key": "subtitles.entity.wandering_trader.drink_potion"
   },
   {
-    "english_translation": "Wandering Trader hurts",
+    "english_translation": "Wandering Trader is hurt",
     "key": "subtitles.entity.wandering_trader.hurt"
   },
   {
@@ -30692,7 +31412,7 @@
     "key": "subtitles.entity.warden.heartbeat"
   },
   {
-    "english_translation": "Warden hurts",
+    "english_translation": "Warden is hurt",
     "key": "subtitles.entity.warden.hurt"
   },
   {
@@ -30760,7 +31480,7 @@
     "key": "subtitles.entity.witch.drink"
   },
   {
-    "english_translation": "Witch hurts",
+    "english_translation": "Witch is hurt",
     "key": "subtitles.entity.witch.hurt"
   },
   {
@@ -30768,7 +31488,7 @@
     "key": "subtitles.entity.witch.throw"
   },
   {
-    "english_translation": "Wither angers",
+    "english_translation": "Wither gets angry",
     "key": "subtitles.entity.wither.ambient"
   },
   {
@@ -30776,7 +31496,7 @@
     "key": "subtitles.entity.wither.death"
   },
   {
-    "english_translation": "Wither hurts",
+    "english_translation": "Wither is hurt",
     "key": "subtitles.entity.wither.hurt"
   },
   {
@@ -30796,7 +31516,7 @@
     "key": "subtitles.entity.wither_skeleton.death"
   },
   {
-    "english_translation": "Wither Skeleton hurts",
+    "english_translation": "Wither Skeleton is hurt",
     "key": "subtitles.entity.wither_skeleton.hurt"
   },
   {
@@ -30812,7 +31532,7 @@
     "key": "subtitles.entity.wolf.growl"
   },
   {
-    "english_translation": "Wolf hurts",
+    "english_translation": "Wolf is hurt",
     "key": "subtitles.entity.wolf.hurt"
   },
   {
@@ -30844,7 +31564,7 @@
     "key": "subtitles.entity.zoglin.death"
   },
   {
-    "english_translation": "Zoglin hurts",
+    "english_translation": "Zoglin is hurt",
     "key": "subtitles.entity.zoglin.hurt"
   },
   {
@@ -30864,15 +31584,19 @@
     "key": "subtitles.entity.zombie.converted_to_drowned"
   },
   {
+    "english_translation": "Zombie converts to Frostbite",
+    "key": "subtitles.entity.zombie.converted_to_frostbite"
+  },
+  {
     "english_translation": "Zombie dies",
     "key": "subtitles.entity.zombie.death"
   },
   {
-    "english_translation": "Turtle Egg stomped",
+    "english_translation": "Turtle Egg is stomped",
     "key": "subtitles.entity.zombie.destroy_egg"
   },
   {
-    "english_translation": "Zombie hurts",
+    "english_translation": "Zombie is hurt",
     "key": "subtitles.entity.zombie.hurt"
   },
   {
@@ -30896,7 +31620,7 @@
     "key": "subtitles.entity.zombie_horse.eat"
   },
   {
-    "english_translation": "Zombie Horse hurts",
+    "english_translation": "Zombie Horse is hurt",
     "key": "subtitles.entity.zombie_horse.hurt"
   },
   {
@@ -30936,12 +31660,16 @@
     "key": "subtitles.entity.zombie_nautilus.eat"
   },
   {
-    "english_translation": "Zombie Nautilus hurts",
+    "english_translation": "Zombie Nautilus is hurt",
     "key": "subtitles.entity.zombie_nautilus.hurt"
   },
   {
-    "english_translation": "Zombie Nautilus hurts",
+    "english_translation": "Zombie Nautilus is hurt",
     "key": "subtitles.entity.zombie_nautilus.hurt_land"
+  },
+  {
+    "english_translation": "Zombie Nautilus bubbles",
+    "key": "subtitles.entity.zombie_nautilus.riding"
   },
   {
     "english_translation": "Zombie Nautilus swims",
@@ -30964,7 +31692,7 @@
     "key": "subtitles.entity.zombie_villager.death"
   },
   {
-    "english_translation": "Zombie Villager hurts",
+    "english_translation": "Zombie Villager is hurt",
     "key": "subtitles.entity.zombie_villager.hurt"
   },
   {
@@ -30980,12 +31708,16 @@
     "key": "subtitles.entity.zombified_piglin.death"
   },
   {
-    "english_translation": "Zombified Piglin hurts",
+    "english_translation": "Zombified Piglin is hurt",
     "key": "subtitles.entity.zombified_piglin.hurt"
   },
   {
     "english_translation": "Omen takes hold",
     "key": "subtitles.event.mob_effect.bad_omen"
+  },
+  {
+    "english_translation": "Starting to freeze",
+    "key": "subtitles.event.mob_effect.freezing"
   },
   {
     "english_translation": "Raid looms nearby",
@@ -31000,7 +31732,7 @@
     "key": "subtitles.event.raid.horn"
   },
   {
-    "english_translation": "Gear equips",
+    "english_translation": "Gear is equipped",
     "key": "subtitles.item.armor.equip"
   },
   {
@@ -31032,7 +31764,7 @@
     "key": "subtitles.item.armor.equip_leather"
   },
   {
-    "english_translation": "Nautilus Armor equips",
+    "english_translation": "Nautilus Armor is equipped",
     "key": "subtitles.item.armor.equip_nautilus"
   },
   {
@@ -31048,7 +31780,7 @@
     "key": "subtitles.item.armor.equip_wolf"
   },
   {
-    "english_translation": "Nautilus Armor unequips",
+    "english_translation": "Nautilus Armor is unequipped",
     "key": "subtitles.item.armor.unequip_nautilus"
   },
   {
@@ -31064,7 +31796,7 @@
     "key": "subtitles.item.axe.strip"
   },
   {
-    "english_translation": "Wax off",
+    "english_translation": "Wax is removed",
     "key": "subtitles.item.axe.wax_off"
   },
   {
@@ -31096,7 +31828,7 @@
     "key": "subtitles.item.brush.brushing.gravel"
   },
   {
-    "english_translation": "Brushing Gravel completed",
+    "english_translation": "Brushing Gravel is completed",
     "key": "subtitles.item.brush.brushing.gravel.complete"
   },
   {
@@ -31104,7 +31836,7 @@
     "key": "subtitles.item.brush.brushing.sand"
   },
   {
-    "english_translation": "Brushing Sand completed",
+    "english_translation": "Brushing Sand is completed",
     "key": "subtitles.item.brush.brushing.sand.complete"
   },
   {
@@ -31116,19 +31848,19 @@
     "key": "subtitles.item.bucket.fill"
   },
   {
-    "english_translation": "Axolotl scooped",
+    "english_translation": "Axolotl is scooped",
     "key": "subtitles.item.bucket.fill_axolotl"
   },
   {
-    "english_translation": "Fish captured",
+    "english_translation": "Fish is captured",
     "key": "subtitles.item.bucket.fill_fish"
   },
   {
-    "english_translation": "Sulfur Cube scooped",
+    "english_translation": "Sulfur Cube is scooped",
     "key": "subtitles.item.bucket.fill_sulfur_cube"
   },
   {
-    "english_translation": "Tadpole captured",
+    "english_translation": "Tadpole is captured",
     "key": "subtitles.item.bucket.fill_tadpole"
   },
   {
@@ -31136,15 +31868,15 @@
     "key": "subtitles.item.bundle.drop_contents"
   },
   {
-    "english_translation": "Item packed",
+    "english_translation": "Item is packed",
     "key": "subtitles.item.bundle.insert"
   },
   {
-    "english_translation": "Bundle full",
+    "english_translation": "Bundle rejects an item",
     "key": "subtitles.item.bundle.insert_fail"
   },
   {
-    "english_translation": "Item unpacked",
+    "english_translation": "Item is unpacked",
     "key": "subtitles.item.bundle.remove_one"
   },
   {
@@ -31152,7 +31884,7 @@
     "key": "subtitles.item.chorus_fruit.teleport"
   },
   {
-    "english_translation": "Crop planted",
+    "english_translation": "Crop is planted",
     "key": "subtitles.item.crop.plant"
   },
   {
@@ -31184,7 +31916,7 @@
     "key": "subtitles.item.firecharge.use"
   },
   {
-    "english_translation": "Flint and Steel click",
+    "english_translation": "Flint and Steel clicks",
     "key": "subtitles.item.flintandsteel.use"
   },
   {
@@ -31212,7 +31944,7 @@
     "key": "subtitles.item.honey_bottle.drink"
   },
   {
-    "english_translation": "Wax on",
+    "english_translation": "Wax is applied",
     "key": "subtitles.item.honeycomb.wax_on"
   },
   {
@@ -31228,11 +31960,11 @@
     "key": "subtitles.item.lead.break"
   },
   {
-    "english_translation": "Lead tied",
+    "english_translation": "Lead is tied",
     "key": "subtitles.item.lead.tied"
   },
   {
-    "english_translation": "Lead untied",
+    "english_translation": "Lead is untied",
     "key": "subtitles.item.lead.untied"
   },
   {
@@ -31252,15 +31984,15 @@
     "key": "subtitles.item.mace.smash_ground"
   },
   {
-    "english_translation": "Saddle equips",
+    "english_translation": "Saddle is equipped",
     "key": "subtitles.item.nautilus_saddle_equip"
   },
   {
-    "english_translation": "Saddle equips",
+    "english_translation": "Saddle is equipped",
     "key": "subtitles.item.nautilus_saddle_underwater_equip"
   },
   {
-    "english_translation": "Crop planted",
+    "english_translation": "Crop is planted",
     "key": "subtitles.item.nether_wart.plant"
   },
   {
@@ -31372,19 +32104,19 @@
     "key": "subtitles.particle.soul_escape"
   },
   {
-    "english_translation": "Map drawn",
+    "english_translation": "Map is drawn",
     "key": "subtitles.ui.cartography_table.take_result"
   },
   {
-    "english_translation": "Breath meter dropping",
+    "english_translation": "Breath meter drops",
     "key": "subtitles.ui.hud.bubble_pop"
   },
   {
-    "english_translation": "Loom used",
+    "english_translation": "Loom is used",
     "key": "subtitles.ui.loom.take_result"
   },
   {
-    "english_translation": "Stonecutter used",
+    "english_translation": "Stonecutter is used",
     "key": "subtitles.ui.stonecutter.take_result"
   },
   {
@@ -31508,7 +32240,7 @@
     "key": "telemetry.event.world_load_times.title"
   },
   {
-    "english_translation": "Knowing how players play Minecraft (such as Game Mode, client or server modded, and game version) allows us to focus game updates to improve the areas that players care about most.\nThe World Loaded event is paired with the World Unloaded event to calculate how long the play session has lasted.",
+    "english_translation": "Knowing how players play Minecraft (such as game mode, client or server modded, and game version) allows us to focus game updates to improve the areas that players care about most.\nThe World Loaded event is paired with the World Unloaded event to calculate how long the play session has lasted.",
     "key": "telemetry.event.world_loaded.description"
   },
   {
@@ -31824,7 +32556,7 @@
     "key": "test.error.fail"
   },
   {
-    "english_translation": "Unexpected block type found: %s",
+    "english_translation": "Unexpected block type found '%s'",
     "key": "test.error.invalid_block_type"
   },
   {
@@ -31848,7 +32580,7 @@
     "key": "test.error.sequence.condition_not_triggered"
   },
   {
-    "english_translation": "Succeeded in invalid tick: expected %s",
+    "english_translation": "Succeeded in an invalid tick: expected %s",
     "key": "test.error.sequence.invalid_tick"
   },
   {
@@ -31920,15 +32652,15 @@
     "key": "test.error.value_not_in_between"
   },
   {
-    "english_translation": "Wrong block entity type: %s",
+    "english_translation": "Wrong block entity type '%s'",
     "key": "test.error.wrong_block_entity"
   },
   {
-    "english_translation": "Player coordinates: [%s, %s, %s] in %s",
+    "english_translation": "Player coordinates: %s, %s, %s in %s",
     "key": "test.player.coordinates"
   },
   {
-    "english_translation": "Test coordinates: [%s, %s, %s] in %s",
+    "english_translation": "Test coordinates: %s, %s, %s in %s",
     "key": "test.run.coordinates"
   },
   {
@@ -32096,7 +32828,7 @@
     "key": "title.multiplayer.lan"
   },
   {
-    "english_translation": "Multiplayer (3rd-party Server)",
+    "english_translation": "Multiplayer (Third-party Server)",
     "key": "title.multiplayer.other"
   },
   {
@@ -32292,20 +33024,20 @@
     "key": "tutorial.open_inventory.title"
   },
   {
+    "english_translation": "Press %s to open",
+    "key": "tutorial.other_players.description"
+  },
+  {
+    "english_translation": "Other Players",
+    "key": "tutorial.other_players.title"
+  },
+  {
     "english_translation": "Hold down %s",
     "key": "tutorial.punch_tree.description"
   },
   {
     "english_translation": "Destroy the tree",
     "key": "tutorial.punch_tree.title"
-  },
-  {
-    "english_translation": "Press %s to open",
-    "key": "tutorial.socialInteractions.description"
-  },
-  {
-    "english_translation": "Social Interactions",
-    "key": "tutorial.socialInteractions.title"
   },
   {
     "english_translation": "The world folder seems to already contain some upgraded files. The game is unable to correctly upgrade your world.",
@@ -32377,7 +33109,7 @@
   },
   {
     "english_translation": "Upgrading regions",
-    "key": "upgradeWorld.progress.type.region"
+    "key": "upgradeWorld.progress.type.regions"
   },
   {
     "english_translation": "The selected world contains symbolic links.\nThe required steps to upgrade the world to the current version do not support the use of symbolic links. To upgrade the world, the links need to be resolved first.",

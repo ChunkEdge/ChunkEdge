@@ -1,5 +1,4 @@
 use bevy_derive::Deref;
-use chunkedge_server::protocol::packets::play::commands_s2c::StringArg;
 
 use super::Parser;
 use crate::parsers::{CommandArg, CommandArgParseError, ParseInput};
@@ -7,11 +6,26 @@ use crate::parsers::{CommandArg, CommandArgParseError, ParseInput};
 impl CommandArg for String {
     fn parse_arg(input: &mut ParseInput) -> Result<Self, CommandArgParseError> {
         input.skip_whitespace();
-        Ok(input.pop_word().to_owned())
+        let word = input.peek_word();
+        if word.is_empty() {
+            return Err(CommandArgParseError::InvalidArgLength);
+        }
+        // Brigadier's StringReader.isAllowedInUnquotedString.
+        if !word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+'))
+        {
+            return Err(CommandArgParseError::InvalidArgument {
+                expected: "unquoted word".to_owned(),
+                got: word.to_owned(),
+            });
+        }
+        input.advance_n_bytes(word.len());
+        Ok(word.to_owned())
     }
 
     fn display() -> Parser<'static> {
-        Parser::String(StringArg::SingleWord)
+        Parser::Word
     }
 }
 
@@ -31,7 +45,7 @@ impl CommandArg for GreedyString {
     }
 
     fn display() -> Parser<'static> {
-        Parser::String(StringArg::GreedyPhrase)
+        Parser::GreedyString
     }
 }
 
@@ -42,18 +56,23 @@ impl CommandArg for QuotableString {
     fn parse_arg(input: &mut ParseInput) -> Result<Self, CommandArgParseError> {
         input.skip_whitespace();
         match input.peek() {
-            Some('"') => {
+            Some(delimiter @ ('"' | '\'')) => {
                 input.pop();
                 let mut s = String::new();
-                let mut escaped = false;
                 while let Some(c) = input.pop() {
-                    if escaped {
-                        s.push(c);
-                        escaped = false;
-                    } else if c == '\\' {
-                        escaped = true;
-                    } else if c == '"' {
+                    if c == delimiter {
                         return Ok(QuotableString(s));
+                    }
+                    if c == '\\' {
+                        let escaped = input.peek().ok_or(CommandArgParseError::InvalidArgLength)?;
+                        if escaped != delimiter && escaped != '\\' {
+                            return Err(CommandArgParseError::InvalidArgument {
+                                expected: format!("escaped {delimiter} or backslash"),
+                                got: escaped.to_string(),
+                            });
+                        }
+                        input.pop();
+                        s.push(escaped);
                     } else {
                         s.push(c);
                     }
@@ -66,13 +85,45 @@ impl CommandArg for QuotableString {
     }
 
     fn display() -> Parser<'static> {
-        Parser::String(StringArg::QuotablePhrase)
+        Parser::QuotedString
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unquoted_words() {
+        assert_eq!(String::arg_from_str("Az09_-.+").unwrap(), "Az09_-.+");
+        for word in ["", "  ", "a:b", "a/b", "@p", "café", "a!", "\"abc\""] {
+            assert!(String::arg_from_str(word).is_err(), "{word:?}");
+        }
+        assert!(QuotableString::arg_from_str("a:b").is_err());
+        assert_eq!(
+            QuotableString::arg_from_str("\"a:b café\"").unwrap().0,
+            "a:b café"
+        );
+        assert_eq!(
+            GreedyString::arg_from_str("a:b café").unwrap().0,
+            "a:b café"
+        );
+    }
+
+    #[test]
+    fn quoted_strings_only_escape_the_active_quote_and_backslash() {
+        for (input, expected) in [
+            ("'abc'", "abc"),
+            ("''", ""),
+            (r#"'a\'b"c\\d'"#, r#"a'b"c\d"#),
+            (r#""a\"b'c\\d""#, r#"a"b'c\d"#),
+        ] {
+            assert_eq!(QuotableString::arg_from_str(input).unwrap().0, expected);
+        }
+        for input in [r#""a\q""#, r#"'a\"'"#, r#""a\'""#, "'a\\", "'abc"] {
+            assert!(QuotableString::arg_from_str(input).is_err(), "{input:?}");
+        }
+    }
 
     #[test]
     fn test_quotable_string() {

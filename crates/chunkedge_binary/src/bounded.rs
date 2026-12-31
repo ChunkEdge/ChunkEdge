@@ -20,6 +20,18 @@ use derive_more::{AsRef, Deref, DerefMut, From};
 pub struct Bounded<T, const MAX: usize>(pub T);
 
 impl<T, const MAX: usize> Bounded<T, MAX> {
+    pub(crate) fn check_len(size: usize, unit: &'static str) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            size <= MAX,
+            BoundExceeded {
+                size,
+                limit: MAX,
+                unit
+            }
+        );
+        Ok(())
+    }
+
     pub fn map<F: FnOnce(T) -> U, U>(self, f: F) -> Bounded<U, MAX> {
         Bounded(f(self.0))
     }
@@ -45,4 +57,13 @@ impl<T: Clone, const MAX: usize> From<Vec<T>> for Bounded<Cow<'_, [T]>, MAX> {
     fn from(value: Vec<T>) -> Self {
         Self(Cow::Owned(value))
     }
+}
+
+/// An encoded field exceeded its declared bound.
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[error("field contains {size} {unit}, exceeding the limit of {limit}")]
+pub struct BoundExceeded {
+    pub size: usize,
+    pub limit: usize,
+    pub unit: &'static str,
 }

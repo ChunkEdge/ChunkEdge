@@ -17,6 +17,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_binary::{Decode, Encode, IdOr, TextComponent, VarInt};
 use chunkedge_math::{DVec3, Vec3};
+use chunkedge_registry::RegistryCodec;
 use chunkedge_server_common::{Despawned, UniqueId};
 use derive_more::{Deref, DerefMut};
 pub use manager::EntityManager;
@@ -535,11 +536,148 @@ impl Decode<'_> for OptionalBlockState {
     }
 }
 
-#[derive(Clone, Copy)]
-struct TrackedPaintingVariant<'a>(&'a IdOr<PaintingVariantDefinition>);
+// Either plugin can be used on its own.
+struct VariantPlugin;
 
-impl Encode for TrackedPaintingVariant<'_> {
-    fn encode(&self, w: impl std::io::Write) -> anyhow::Result<()> {
-        self.0.encode(w)
+impl Plugin for VariantPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PreStartup,
+            (|world: &mut World| {
+                let tables = VariantTables::new(world.get_resource::<RegistryCodec>());
+                world.insert_resource(tables);
+            })
+            .after(chunkedge_registry::RegistrySet),
+        );
+    }
+}
+
+fn install_variant_tables(app: &mut App) {
+    if !app.is_plugin_added::<VariantPlugin>() {
+        app.add_plugins(VariantPlugin);
+    }
+}
+
+fn resolve_ids<const N: usize>(
+    codec: Option<&RegistryCodec>,
+    registry: &str,
+    names: [&str; N],
+) -> [VarInt; N] {
+    // Standalone entity apps use vanilla order. For removed variants use the
+    // first remaining entry, like vanilla's getDefaultOrAny.
+    std::array::from_fn(|i| {
+        VarInt(codec.map_or(i as i32, |codec| {
+            codec.entry_id(registry, names[i]).unwrap_or(0)
+        }))
+    })
+}
+
+/// A vanilla painting follows its name if registries are reordered. An explicit
+/// ID always refers to the final registry sent to clients.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaintingVariantRef {
+    Vanilla(PaintingVariant),
+    Id(chunkedge_protocol::RegistryId),
+    Inline(PaintingVariantDefinition),
+}
+
+impl PaintingVariantRef {
+    fn network_value(&self, tables: &VariantTables) -> IdOr<&PaintingVariantDefinition> {
+        match self {
+            Self::Vanilla(variant) => IdOr::id(tables.painting_ids[*variant as usize].0),
+            Self::Id(id) => IdOr::Id(*id),
+            Self::Inline(definition) => IdOr::Inline(definition),
+        }
+    }
+}
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn tracked_variants_follow_registry_order() {
+        let mut app = App::new();
+        use chunkedge_server_common::{ServerPlugin, ServerSettings};
+        app.insert_resource(ServerSettings {
+            compression_threshold: chunkedge_protocol::CompressionThreshold(-1),
+            ..Default::default()
+        });
+        app.add_plugins((ServerPlugin, chunkedge_registry::RegistryPlugin));
+        let mut codec = app
+            .world_mut()
+            .resource_mut::<chunkedge_registry::StartupCodec>();
+        let entries = codec.registries_mut();
+        entries
+            .get_mut("minecraft:frog_variant")
+            .unwrap()
+            .swap(0, 2);
+        entries
+            .get_mut("minecraft:cat_sound_variant")
+            .unwrap()
+            .swap(0, 1);
+        let paintings = entries.get_mut("minecraft:painting_variant").unwrap();
+        let mut custom = paintings[0].clone();
+        custom.name = chunkedge_protocol::Ident::new("test:mural").unwrap().into();
+        let chunkedge_nbt::Value::Compound(data) = &mut custom.element else {
+            unreachable!()
+        };
+        data.insert("width", 3);
+        data.insert("height", 2);
+        paintings.insert(0, custom);
+        add_tracked_data_systems(&mut app);
+        let frog = app
+            .world_mut()
+            .spawn((frog::Variant(FrogVariant::Cold), TrackedData::default()))
+            .id();
+        let cat = app
+            .world_mut()
+            .spawn((
+                cat::SoundVariant(CatSoundVariant::Royal),
+                TrackedData::default(),
+            ))
+            .id();
+        let painting = app
+            .world_mut()
+            .spawn((painting::PaintingVariant::default(), TrackedData::default()))
+            .id();
+        let custom = app
+            .world_mut()
+            .spawn((
+                painting::PaintingVariant(PaintingVariantRef::Id(0.into())),
+                TrackedData::default(),
+            ))
+            .id();
+        app.update();
+        let initial_id = |entity| {
+            app.world()
+                .get::<TrackedData>(entity)
+                .unwrap()
+                .init_data()
+                .unwrap()
+                .unwrap()[2]
+        };
+        assert_eq!(initial_id(frog), 2);
+        assert_eq!(initial_id(cat), 0);
+        // Registered painting IDs are offset by one to allow inline values.
+        assert_eq!(initial_id(painting), 2);
+        assert_eq!(initial_id(custom), 1);
+        let id = app
+            .world()
+            .get::<painting::PaintingVariant>(custom)
+            .unwrap();
+        let bounds = hitbox::painting_hitbox(
+            &id.0,
+            chunkedge_protocol::Direction::South,
+            app.world().resource::<VariantTables>(),
+        );
+        assert_eq!(bounds.max() - bounds.min(), DVec3::new(3.0, 2.0, 0.0625));
+        app.world_mut()
+            .entity_mut(frog)
+            .insert(frog::Variant(FrogVariant::Warm));
+        app.update();
+        let tracked = app.world().get::<TrackedData>(frog).unwrap();
+        assert_eq!(tracked.update_data().unwrap().unwrap()[2], 0);
+        assert_eq!(tracked.init_data().unwrap().unwrap()[2], 0);
     }
 }

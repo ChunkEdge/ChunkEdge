@@ -3,17 +3,16 @@ use std::collections::hash_map::Entry;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use chunkedge_binary::Encode;
 use chunkedge_entity::query::UpdateEntityQuery;
 use chunkedge_entity::{EntityId, EntityLayerId, OldEntityLayerId, OldPosition, Position};
 use chunkedge_protocol::encode::{PacketWriter, WritePacket};
-use chunkedge_protocol::{BlockPos, ChunkPos, CompressionThreshold, Packet};
+use chunkedge_protocol::{ChunkPos, CompressionThreshold};
 use chunkedge_server_common::{Despawned, Server};
 use rustc_hash::FxHashMap;
 
 use super::bvh::GetChunkPos;
 use super::message::Messages;
-use super::{Layer, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::{Layer, Recipients, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 use crate::client::Client;
 
 /// A [`Component`] containing Minecraft entities.
@@ -28,12 +27,6 @@ type EntityLayerMessages = Messages<GlobalMsg, LocalMsg>;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum GlobalMsg {
-    /// Send packet data to all clients viewing the layer. Message data is
-    /// serialized packet data.
-    Packet,
-    /// Send packet data to all clients viewing layer, except the client
-    /// identified by `except`.
-    PacketExcept { except: Entity },
     /// This layer was despawned and should be removed from the set of visible
     /// entity layers. Message data is empty.
     DespawnLayer,
@@ -54,33 +47,11 @@ pub(crate) enum LocalMsg {
     /// Spawn entities if the client is not in view of `src_pos`. Message data
     /// is the serialized form of [`Entity`].
     SpawnEntityTransition { pos: ChunkPos, src_pos: ChunkPos },
-    /// Send packet data to all clients viewing the layer in view of `pos`.
-    /// Message data is serialized packet data.
-    PacketAt { pos: ChunkPos },
-    /// Send packet data to all clients viewing the layer in view of `pos`,
-    /// except the client identified by `except`. Message data is serialized
-    /// packet data.
-    PacketAtExcept { pos: ChunkPos, except: Entity },
-    /// Send packet data to all clients in a sphere.
-    RadiusAt {
-        center: BlockPos,
-        radius_squared: u32,
-    },
-    /// Send packet data to all clients in a sphere, except the client `except`.
-    RadiusAtExcept {
-        center: BlockPos,
-        radius_squared: u32,
-        except: Entity,
-    },
 }
 
 impl GetChunkPos for LocalMsg {
     fn chunk_pos(&self) -> ChunkPos {
         match *self {
-            LocalMsg::PacketAt { pos } => pos,
-            LocalMsg::PacketAtExcept { pos, .. } => pos,
-            LocalMsg::RadiusAt { center, .. } => center.into(),
-            LocalMsg::RadiusAtExcept { center, .. } => center.into(),
             LocalMsg::SpawnEntity { pos, .. } => pos,
             LocalMsg::SpawnEntityTransition { pos, .. } => pos,
             LocalMsg::DespawnEntity { pos, .. } => pos,
@@ -117,232 +88,20 @@ impl EntityLayer {
 }
 
 impl Layer for EntityLayer {
-    type ExceptWriter<'a> = ExceptWriter<'a>;
-
-    type ViewWriter<'a> = ViewWriter<'a>;
-
-    type ViewExceptWriter<'a> = ViewExceptWriter<'a>;
-
-    type RadiusWriter<'a> = RadiusWriter<'a>;
-
-    type RadiusExceptWriter<'a> = RadiusExceptWriter<'a>;
-
-    fn except_writer(&mut self, except: Entity) -> Self::ExceptWriter<'_> {
-        ExceptWriter {
-            layer: self,
-            except,
-        }
-    }
-
-    fn view_writer(&mut self, pos: impl Into<ChunkPos>) -> Self::ViewWriter<'_> {
-        ViewWriter {
-            layer: self,
-            pos: pos.into(),
-        }
-    }
-
-    fn view_except_writer(
+    fn with_recipients<R>(
         &mut self,
-        pos: impl Into<ChunkPos>,
-        except: Entity,
-    ) -> Self::ViewExceptWriter<'_> {
-        ViewExceptWriter {
-            layer: self,
-            pos: pos.into(),
-            except,
-        }
-    }
-
-    fn radius_writer(
-        &mut self,
-        center: impl Into<BlockPos>,
-        radius: u32,
-    ) -> Self::RadiusWriter<'_> {
-        RadiusWriter {
-            layer: self,
-            center: center.into(),
-            radius_squared: radius.saturating_mul(radius),
-        }
-    }
-
-    fn radius_except_writer(
-        &mut self,
-        center: impl Into<BlockPos>,
-        radius: u32,
-        except: Entity,
-    ) -> Self::RadiusExceptWriter<'_> {
-        RadiusExceptWriter {
-            layer: self,
-            center: center.into(),
-            radius_squared: radius.saturating_mul(radius),
-            except,
-        }
+        recipients: Recipients,
+        except: Option<Entity>,
+        f: impl FnOnce(&mut PacketWriter<'_>) -> R,
+    ) -> R {
+        self.messages
+            .send_packets(self.threshold, recipients, except, f)
     }
 }
 
 impl WritePacket for EntityLayer {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.messages.send_global(GlobalMsg::Packet, |b| {
-            PacketWriter::new(b, self.threshold).write_packet_fallible(packet)
-        })
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.messages
-            .send_global_infallible(GlobalMsg::Packet, |b| b.extend_from_slice(bytes));
-    }
-}
-
-pub struct ExceptWriter<'a> {
-    layer: &'a mut EntityLayer,
-    except: Entity,
-}
-
-impl WritePacket for ExceptWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_global(
-            GlobalMsg::PacketExcept {
-                except: self.except,
-            },
-            |b| PacketWriter::new(b, self.layer.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_global_infallible(
-            GlobalMsg::PacketExcept {
-                except: self.except,
-            },
-            |b| b.extend_from_slice(bytes),
-        )
-    }
-}
-
-pub struct ViewWriter<'a> {
-    layer: &'a mut EntityLayer,
-    pos: ChunkPos,
-}
-
-impl WritePacket for ViewWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer
-            .messages
-            .send_local(LocalMsg::PacketAt { pos: self.pos }, |b| {
-                PacketWriter::new(b, self.layer.threshold).write_packet_fallible(packet)
-            })
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer
-            .messages
-            .send_local_infallible(LocalMsg::PacketAt { pos: self.pos }, |b| {
-                b.extend_from_slice(bytes)
-            });
-    }
-}
-
-pub struct ViewExceptWriter<'a> {
-    layer: &'a mut EntityLayer,
-    pos: ChunkPos,
-    except: Entity,
-}
-
-impl WritePacket for ViewExceptWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_local(
-            LocalMsg::PacketAtExcept {
-                pos: self.pos,
-                except: self.except,
-            },
-            |b| PacketWriter::new(b, self.layer.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_local_infallible(
-            LocalMsg::PacketAtExcept {
-                pos: self.pos,
-                except: self.except,
-            },
-            |b| b.extend_from_slice(bytes),
-        );
-    }
-}
-
-pub struct RadiusWriter<'a> {
-    layer: &'a mut EntityLayer,
-    center: BlockPos,
-    radius_squared: u32,
-}
-
-impl WritePacket for RadiusWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_local(
-            LocalMsg::RadiusAt {
-                center: self.center,
-                radius_squared: self.radius_squared,
-            },
-            |b| PacketWriter::new(b, self.layer.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_local_infallible(
-            LocalMsg::RadiusAt {
-                center: self.center,
-                radius_squared: self.radius_squared,
-            },
-            |b| b.extend_from_slice(bytes),
-        );
-    }
-}
-
-pub struct RadiusExceptWriter<'a> {
-    layer: &'a mut EntityLayer,
-    center: BlockPos,
-    radius_squared: u32,
-    except: Entity,
-}
-
-impl WritePacket for RadiusExceptWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_local(
-            LocalMsg::RadiusAtExcept {
-                center: self.center,
-                radius_squared: self.radius_squared,
-                except: self.except,
-            },
-            |b| PacketWriter::new(b, self.layer.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_local_infallible(
-            LocalMsg::RadiusAtExcept {
-                center: self.center,
-                radius_squared: self.radius_squared,
-                except: self.except,
-            },
-            |b| b.extend_from_slice(bytes),
-        );
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.with_recipients(Recipients::Global, None, f)
     }
 }
 
@@ -391,7 +150,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = old_layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    old_layer.messages.send_local_infallible(
+                    old_layer.messages.send_before_packets(
                         LocalMsg::DespawnEntity {
                             pos: old_chunk_pos,
                             dest_layer: Entity::PLACEHOLDER,
@@ -414,7 +173,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = old_layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    old_layer.messages.send_local_infallible(
+                    old_layer.messages.send_before_packets(
                         LocalMsg::DespawnEntity {
                             pos: old_chunk_pos,
                             dest_layer: layer_id.0,
@@ -431,7 +190,7 @@ fn change_entity_positions(
             if let Ok(mut layer) = layers.get_mut(layer_id.0)
                 && layer.entities.entry(chunk_pos).or_default().insert(entity)
             {
-                layer.messages.send_local_infallible(
+                layer.messages.send_before_packets(
                     LocalMsg::SpawnEntity {
                         pos: chunk_pos,
                         src_layer: old_layer_id.get(),
@@ -447,7 +206,7 @@ fn change_entity_positions(
                 if let Entry::Occupied(mut old_cell) = layer.entities.entry(old_chunk_pos)
                     && old_cell.get_mut().remove(&entity)
                 {
-                    layer.messages.send_local_infallible(
+                    layer.messages.send_before_packets(
                         LocalMsg::DespawnEntityTransition {
                             pos: old_chunk_pos,
                             dest_pos: chunk_pos,
@@ -457,7 +216,7 @@ fn change_entity_positions(
                 }
 
                 if layer.entities.entry(chunk_pos).or_default().insert(entity) {
-                    layer.messages.send_local_infallible(
+                    layer.messages.send_before_packets(
                         LocalMsg::SpawnEntityTransition {
                             pos: chunk_pos,
                             src_pos: old_chunk_pos,
@@ -485,18 +244,12 @@ fn send_entity_update_messages(
                     // Send the update packets to all viewers. If the entity being updated is a
                     // client, then we need to be careful to exclude the client itself from
                     // receiving the update packets.
-                    let msg = if is_client {
-                        LocalMsg::PacketAtExcept {
-                            pos: chunk_pos,
-                            except: entity,
-                        }
-                    } else {
-                        LocalMsg::PacketAt { pos: chunk_pos }
-                    };
-
-                    layer.messages.send_local_infallible(msg, |b| {
-                        update.write_update_packets(PacketWriter::new(b, layer.threshold))
-                    });
+                    layer.messages.send_packets(
+                        layer.threshold,
+                        Recipients::View(chunk_pos),
+                        is_client.then_some(entity),
+                        |batch| update.write_update_packets(batch),
+                    );
                 } else {
                     panic!(
                         "Entity {entity:?} was not properly removed from entity layer. Did you \
@@ -510,9 +263,7 @@ fn send_entity_update_messages(
 
 fn send_layer_despawn_messages(mut layers: Query<&mut EntityLayer, With<Despawned>>) {
     for mut layer in &mut layers {
-        layer
-            .messages
-            .send_global_infallible(GlobalMsg::DespawnLayer, |_| {});
+        layer.messages.send_global(GlobalMsg::DespawnLayer);
     }
 }
 

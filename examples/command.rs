@@ -1,7 +1,5 @@
 #![allow(clippy::type_complexity)]
 
-use std::ops::DerefMut;
-
 use chunkedge::entity::living::LivingEntity;
 use chunkedge::prelude::*;
 use chunkedge::*;
@@ -73,7 +71,7 @@ enum TestCommand {
     // this is technically unreachable)
     #[paths = "a {a} {b} b {c?}"]
     B {
-        a: Vec3Parser,
+        a: Vec3Parser<false>,
         b: GreedyString,
         c: Option<String>,
     },
@@ -88,7 +86,7 @@ enum TestCommand {
     E {
         a: Option<i32>,
         b: Option<QuotableString>,
-        c: Option<Vec2Parser>,
+        c: Option<Vec2Parser<false>>,
         d: Option<Vec3Parser>,
         e: Option<GreedyString>,
     },
@@ -178,6 +176,7 @@ pub fn main() {
         .add_command::<GamemodeCommand>()
         .add_command::<ComplexRedirectionCommand>()
         .add_command::<StructCommand>()
+        .add_systems(PreStartup, configure_registries.in_set(RegistrySetup))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -286,9 +285,9 @@ fn handle_teleport_command(
             TeleportDestination::Location(location) => {
                 for target in targets {
                     let mut pos = positions.get_mut(target).unwrap();
-                    pos.0.x = f64::from(location.x.get(pos.0.x as f32));
-                    pos.0.y = f64::from(location.y.get(pos.0.y as f32));
-                    pos.0.z = f64::from(location.z.get(pos.0.z as f32));
+                    pos.0.x = location.x.get(pos.0.x);
+                    pos.0.y = location.y.get(pos.0.y);
+                    pos.0.z = location.z.get(pos.0.z);
                 }
             }
             TeleportDestination::Target(target) => {
@@ -601,17 +600,17 @@ fn handle_gamemode_command(
     }
 }
 
+fn configure_registries(mut dimensions: ResMut<StartupDimensionTypes>) {
+    dimensions.insert(Ident::new("pooland").unwrap(), DimensionType::default());
+}
+
 fn setup(
     mut commands: Commands,
     server: Res<Server>,
-    mut dimensions: ResMut<DimensionTypeRegistry>,
+    dimensions: Res<DimensionTypeRegistry>,
     biomes: Res<BiomeRegistry>,
     mut command_scopes: ResMut<CommandScopeRegistry>,
 ) {
-    dimensions
-        .deref_mut()
-        .insert(Ident::new("pooland").unwrap(), DimensionType::default());
-
     let mut layer = LayerBundle::new(ident!("overworld"), &dimensions, &biomes, &server);
 
     for z in -5..5 {

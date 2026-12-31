@@ -17,7 +17,7 @@ use chunkedge_server::keepalive::KeepaliveSettings;
 use chunkedge_server::protocol::decode::PacketFrame;
 use chunkedge_server::protocol::packets::play::{AcceptTeleportationC2s, PlayerPositionS2c};
 use chunkedge_server::protocol::{Packet, PacketDecoder, PacketEncoder, VarInt};
-use chunkedge_server::{ChunkLayer, EntityLayer, Server, ServerSettings};
+use chunkedge_server::{ChunkLayer, CompressionThreshold, EntityLayer, Server, ServerSettings};
 use uuid::Uuid;
 
 use crate::DefaultPlugins;
@@ -66,13 +66,18 @@ impl ScenarioSingleClient {
     ///
     /// Reduces boilerplate in unit tests.
     pub fn new() -> Self {
+        Self::with_compression(CompressionThreshold::DEFAULT)
+    }
+
+    /// Configures the server and mock connection with the same compression threshold.
+    pub fn with_compression(compression_threshold: CompressionThreshold) -> Self {
         let mut app = App::new();
 
         app.insert_resource(KeepaliveSettings {
             period: Duration::MAX,
         })
         .insert_resource(ServerSettings {
-            compression_threshold: Default::default(),
+            compression_threshold,
             ..Default::default()
         });
 
@@ -89,8 +94,11 @@ impl ScenarioSingleClient {
         let entity_layer = EntityLayer::new(app.world().resource::<Server>());
         let layer = app.world_mut().spawn((chunk_layer, entity_layer)).id();
 
-        let (mut client, helper) =
-            create_mock_client("test", &mut app.world_mut().resource_mut::<EntityManager>());
+        let (mut client, helper) = mock_client(
+            "test",
+            &mut app.world_mut().resource_mut::<EntityManager>(),
+            compression_threshold,
+        );
         client.layer.0 = layer;
         client.visible_chunk_layer.0 = layer;
         client.visible_entity_layers.0.insert(layer);
@@ -119,7 +127,17 @@ pub fn create_mock_client<N: Into<String>>(
     name: N,
     entities: &mut EntityManager,
 ) -> (ClientBundle, MockClientHelper) {
+    mock_client(name, entities, CompressionThreshold::DEFAULT)
+}
+
+fn mock_client(
+    name: impl Into<String>,
+    entities: &mut EntityManager,
+    threshold: CompressionThreshold,
+) -> (ClientBundle, MockClientHelper) {
     let conn = MockClientConnection::new();
+    let mut enc = PacketEncoder::new();
+    enc.set_compression(threshold);
 
     let bundle = ClientBundle::new(
         ClientBundleArgs {
@@ -138,12 +156,13 @@ pub fn create_mock_client<N: Into<String>>(
             enable_text_filtering: false,
             allow_server_listings: false,
             particle_mode: Default::default(),
-            enc: PacketEncoder::new(),
+            enc,
         },
         entities,
     );
 
-    let helper = MockClientHelper::new(conn);
+    let mut helper = MockClientHelper::new(conn);
+    helper.dec.set_compression(threshold);
 
     (bundle, helper)
 }

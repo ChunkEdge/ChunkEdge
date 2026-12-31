@@ -46,7 +46,17 @@ impl PacketIo {
         P: Packet + Encode,
     {
         self.enc.append_packet(pkt)?;
-        let bytes = self.enc.take();
+        self.flush().await
+    }
+
+    /// The packets must already be framed and compressed for this connection.
+    pub(crate) async fn send_encoded_packets(&mut self, packets: &[u8]) -> anyhow::Result<()> {
+        self.enc.append_bytes(packets);
+        self.flush().await
+    }
+
+    async fn flush(&mut self) -> anyhow::Result<()> {
+        let bytes = self.enc.take()?;
         self.stream.write_all(&bytes).await?;
         Ok(())
     }
@@ -55,31 +65,29 @@ impl PacketIo {
     where
         P: Packet + Decode<'a>,
     {
-        loop {
-            if let Some(frame) = self.dec.try_next_packet()? {
-                self.frame = frame;
+        self.recv_frame().await?;
+        self.frame.decode()
+    }
 
+    /// Brand and mod metadata can arrive between configuration responses.
+    pub(crate) async fn recv_configuration<'a, P: Packet + Decode<'a>>(
+        &'a mut self,
+    ) -> anyhow::Result<P> {
+        use chunkedge_protocol::packets::configuration::CustomPayloadC2s;
+        loop {
+            self.recv_frame().await?;
+            if self.frame.id != CustomPayloadC2s::ID {
                 return self.frame.decode();
             }
-
-            self.dec.reserve(READ_BUF_SIZE);
-            let mut buf = self.dec.take_capacity();
-
-            if self.stream.read_buf(&mut buf).await? == 0 {
-                return Err(io::Error::from(ErrorKind::UnexpectedEof).into());
-            }
-
-            // This should always be an O(1) unsplit because we reserved space earlier and
-            // the call to `read_buf` shouldn't have grown the allocation.
-            self.dec.queue_bytes(buf);
+            self.frame.decode::<CustomPayloadC2s>()?;
         }
     }
-    pub(crate) async fn _try_recv_packet(&mut self) -> anyhow::Result<PacketFrame> {
+
+    async fn recv_frame(&mut self) -> anyhow::Result<()> {
         loop {
             if let Some(frame) = self.dec.try_next_packet()? {
                 self.frame = frame;
-
-                return Ok(self.frame.clone());
+                return Ok(());
             }
 
             self.dec.reserve(READ_BUF_SIZE);
@@ -95,15 +103,16 @@ impl PacketIo {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn set_compression(&mut self, threshold: CompressionThreshold) {
         self.enc.set_compression(threshold);
         self.dec.set_compression(threshold);
     }
 
-    pub(crate) fn enable_encryption(&mut self, key: &[u8; 16]) {
-        self.enc.enable_encryption(key);
-        self.dec.enable_encryption(key);
+    pub(crate) fn enable_encryption(&mut self, session: &crate::session::Session) {
+        self.enc
+            .enable_encryption(&session.outbound, &session.outbound_iv);
+        self.dec
+            .enable_encryption(&session.inbound, &session.inbound_iv);
     }
 
     pub(crate) fn into_client_args(

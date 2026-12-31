@@ -1,94 +1,79 @@
-//! Contains biomes and the biome registry. Minecraft's default biomes are added
-//! to the registry by default.
+//! Minecraft's biomes and the biome registry.
 //!
-//! ### **NOTE:**
-//! - Modifying the biome registry after the server has started can break
-//!   invariants within instances and clients! Make sure there are no instances
-//!   or clients spawned before mutating.
-//! - A biome named "minecraft:plains" must exist. Otherwise, vanilla clients
-//!   will be disconnected.
+//! Defaults load in [`bevy_app::PreStartup`]. Customize them in [`crate::RegistrySetup`] before
+//! creating chunk layers. Chunks and clients must agree on biome IDs.
+//!
+//! After [`crate::RegistrySetup`], this registry freezes and writes its entries to the
+//! [`crate::RegistryCodec`]. The entire codec then freezes before clients can join.
+//!
+//! Vanilla clients require a biome named `minecraft:plains`.
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::sync::LazyLock;
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_ident::{Ident, ident};
 use chunkedge_nbt::Compound;
 use chunkedge_nbt::serde::ser::CompoundSerializer;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use tracing::error;
 
-use crate::codec::{RegistryCodec, RegistryValue};
-use crate::{Registry, RegistryIdx, RegistrySet};
+use crate::RegistryIdx;
+use crate::codec::{RegistryValue, StartupCodec};
 
-pub struct BiomePlugin;
+/// Edit these entries during [`crate::RegistrySetup`].
+pub type StartupBiomes = crate::StartupRegistry<BiomeId, Biome>;
 
-impl Plugin for BiomePlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<BiomeRegistry>()
-            .add_systems(PreStartup, load_default_biomes)
-            .add_systems(PostUpdate, update_biome_registry.before(RegistrySet));
+pub(super) fn load(codec: &mut StartupCodec) -> StartupBiomes {
+    let mut reg = StartupBiomes::default();
+    for value in codec.take_registry(BiomeRegistry::KEY) {
+        let biome = Biome::deserialize(value.element)
+            .unwrap_or_else(|err| panic!("invalid biome {}: {err}", value.name));
+        reg.insert(value.name, biome)
+            .expect("duplicate or excessive biome entries");
     }
+    reg.swap_to_front(ident!("plains"));
+    reg
 }
 
-fn load_default_biomes(mut reg: ResMut<BiomeRegistry>, codec: Res<RegistryCodec>) {
-    let mut helper = move || -> anyhow::Result<()> {
-        for value in codec.registry(BiomeRegistry::KEY) {
-            let biome = Biome::deserialize(value.element.clone())?;
+#[derive(Resource, Debug)]
+#[component(immutable)]
+pub struct BiomeRegistry {
+    reg: crate::Registry<BiomeId, Biome>,
+}
 
-            reg.insert(value.name.clone(), biome);
-        }
-
-        // Move "plains" to the front so that `BiomeId::default()` is the ID of plains.
+impl BiomeRegistry {
+    pub const KEY: Ident<&'static str> = ident!("worldgen/biome");
+    pub(super) fn finalize(mut reg: StartupBiomes, codec: &mut StartupCodec) -> Self {
+        // Vanilla requires plains when creating biome palettes. Empty sections
+        // also rely on BiomeId::DEFAULT resolving to plains after customization.
+        assert!(
+            reg.get(ident!("plains")).is_some(),
+            "biome registry must contain minecraft:plains"
+        );
         reg.swap_to_front(ident!("plains"));
 
-        Ok(())
-    };
-
-    if let Err(e) = helper() {
-        error!("failed to load default biomes from registry codec: {e:#}");
-    }
-}
-
-fn update_biome_registry(reg: Res<BiomeRegistry>, mut codec: ResMut<RegistryCodec>) {
-    if reg.is_changed() {
-        let biomes = codec.registry_mut(BiomeRegistry::KEY);
-
-        biomes.clear();
-
-        biomes.extend(reg.iter().map(|(_, name, biome)| {
-            RegistryValue {
+        let entries = reg
+            .iter()
+            .map(|(name, biome)| RegistryValue {
                 name: name.into(),
                 element: biome
                     .serialize(CompoundSerializer)
                     .expect("failed to serialize biome")
                     .into(),
-            }
-        }));
+            })
+            .collect();
+        codec.insert_typed(Self::KEY, entries);
+        Self {
+            reg: crate::Registry(reg),
+        }
     }
-}
-
-#[derive(Resource, Default, Debug)]
-pub struct BiomeRegistry {
-    reg: Registry<BiomeId, Biome>,
-}
-
-impl BiomeRegistry {
-    pub const KEY: Ident<&'static str> = ident!("worldgen/biome");
 }
 
 impl Deref for BiomeRegistry {
-    type Target = Registry<BiomeId, Biome>;
+    type Target = crate::Registry<BiomeId, Biome>;
 
     fn deref(&self) -> &Self::Target {
         &self.reg
-    }
-}
-
-impl DerefMut for BiomeRegistry {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.reg
     }
 }
 
@@ -152,7 +137,7 @@ impl Default for Biome {
     /// Default will be the same as the `minecraft:plains` biome.
     fn default() -> Self {
         static DEFAULT: LazyLock<Biome> = LazyLock::new(|| {
-            let codec = RegistryCodec::default();
+            let codec = StartupCodec::default();
             let plains = codec
                 .registry(BiomeRegistry::KEY)
                 .iter()
@@ -312,7 +297,7 @@ mod tests {
     /// JSON codec loads them as doubles.
     #[test]
     fn extracted_biomes_round_trip() {
-        let codec = RegistryCodec::default();
+        let codec = StartupCodec::default();
 
         for value in codec.registry(BiomeRegistry::KEY) {
             let biome = Biome::deserialize(value.element.clone()).expect("biome deserializes");

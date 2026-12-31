@@ -12,7 +12,6 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-anyhow.workspace = true
 bevy_app.workspace = true
 bevy_ecs.workspace = true
 indexmap.workspace = true

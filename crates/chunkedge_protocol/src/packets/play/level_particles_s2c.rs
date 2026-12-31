@@ -141,7 +141,7 @@ pub enum Particle {
     },
     ItemSlime,
     ItemCobweb,
-    ItemSnowball,
+    Freezing,
     LargeSmoke,
     Lava,
     Mycelium,
@@ -160,8 +160,12 @@ pub enum Particle {
     Splash,
     Witch,
     BubblePop,
-    CurrentDown,
-    BubbleColumnUp,
+    CurrentDown {
+        radius: f32,
+    },
+    BubbleColumnUp {
+        pop_chance: f32,
+    },
     Nautilus,
     Dolphin,
     CampfireCosySmoke,

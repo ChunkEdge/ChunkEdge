@@ -1,7 +1,6 @@
 use chunkedge_binary::{Decode, Encode};
 use chunkedge_math::DVec3;
 
-use crate::BiomePos;
 use crate::block_pos::BlockPos;
 use crate::chunk_section_pos::ChunkSectionPos;
 
@@ -57,15 +56,6 @@ impl From<BlockPos> for ChunkPos {
 impl From<ChunkSectionPos> for ChunkPos {
     fn from(pos: ChunkSectionPos) -> Self {
         Self { x: pos.x, z: pos.z }
-    }
-}
-
-impl From<BiomePos> for ChunkPos {
-    fn from(pos: BiomePos) -> Self {
-        Self {
-            x: pos.x.div_euclid(4),
-            z: pos.z.div_euclid(4),
-        }
     }
 }
 

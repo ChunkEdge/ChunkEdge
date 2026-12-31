@@ -11,14 +11,13 @@ use std::fmt;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 pub use chunk::{MAX_HEIGHT, *};
-use chunkedge_binary::Encode;
 use chunkedge_math::{DVec3, Vec3};
 use chunkedge_nbt::Compound;
 use chunkedge_protocol::encode::{PacketWriter, WritePacket};
 use chunkedge_protocol::packets::play::level_particles_s2c::Particle;
 use chunkedge_protocol::packets::play::{LevelParticlesS2c, SoundS2c};
 use chunkedge_protocol::sound::{Sound, SoundCategory, SoundDirect, SoundId};
-use chunkedge_protocol::{BiomePos, BlockPos, ChunkPos, CompressionThreshold, Ident, Packet};
+use chunkedge_protocol::{BiomePos, BlockPos, ChunkPos, CompressionThreshold, Ident};
 use chunkedge_registry::DimensionTypeRegistry;
 use chunkedge_registry::biome::{BiomeId, BiomeRegistry};
 use chunkedge_registry::dimension_type::DimensionTypeId;
@@ -29,7 +28,7 @@ pub use unloaded::UnloadedChunk;
 
 use super::bvh::GetChunkPos;
 use super::message::Messages;
-use super::{Layer, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
+use super::{Layer, Recipients, UpdateLayersPostClientSet, UpdateLayersPreClientSet};
 
 /// A [`Component`] containing the [chunks](LoadedChunk) and [dimension
 /// information](chunkedge_registry::dimension_type::DimensionTypeId) of a
@@ -63,58 +62,24 @@ impl fmt::Debug for ChunkLayerInfo {
     }
 }
 
-type ChunkLayerMessages = Messages<GlobalMsg, LocalMsg>;
-
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub(crate) enum GlobalMsg {
-    /// Send packet data to all clients viewing the layer.
-    Packet,
-    /// Send packet data to all clients viewing the layer, except the client
-    /// identified by `except`.
-    PacketExcept { except: Entity },
-}
+type ChunkLayerMessages = Messages<std::convert::Infallible, LocalMsg>;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum LocalMsg {
-    /// Send packet data to all clients viewing the layer in view of `pos`.
-    PacketAt {
-        pos: ChunkPos,
-    },
-    PacketAtExcept {
-        pos: ChunkPos,
-        except: Entity,
-    },
-    RadiusAt {
-        center: BlockPos,
-        radius_squared: u32,
-    },
-    RadiusAtExcept {
-        center: BlockPos,
-        radius_squared: u32,
-        except: Entity,
-    },
     /// Instruct clients to load or unload the chunk at `pos`. Loading and
     /// unloading are combined into a single message so that load/unload order
     /// is not lost when messages are sorted.
     ///
     /// Message content is a single byte indicating load (1) or unload (0).
-    ChangeChunkState {
-        pos: ChunkPos,
-    },
+    ChangeChunkState { pos: ChunkPos },
     /// Message content is the data for a single biome in the "change biomes"
     /// packet.
-    ChangeBiome {
-        pos: ChunkPos,
-    },
+    ChangeBiome { pos: ChunkPos },
 }
 
 impl GetChunkPos for LocalMsg {
     fn chunk_pos(&self) -> ChunkPos {
         match *self {
-            LocalMsg::PacketAt { pos } => pos,
-            LocalMsg::PacketAtExcept { pos, .. } => pos,
-            LocalMsg::RadiusAt { center, .. } => center.into(),
-            LocalMsg::RadiusAtExcept { center, .. } => center.into(),
             LocalMsg::ChangeBiome { pos } => pos,
             LocalMsg::ChangeChunkState { pos } => pos,
         }
@@ -126,7 +91,12 @@ impl ChunkLayer {
     pub(crate) const UNLOAD: u8 = 1;
     pub(crate) const OVERWRITE: u8 = 2;
 
-    /// Creates a new chunk layer.
+    /// Creates a new chunk layer using the finalized registry IDs and dimensions.
+    ///
+    /// # Panics
+    ///
+    /// Panics if registration has not finished or the dimension is invalid.
+    /// Create layers in [`Startup`] or later.
     #[track_caller]
     pub fn new(
         dimension_type: Ident<&str>,
@@ -221,8 +191,8 @@ impl ChunkLayer {
         self.chunks.retain(|pos, chunk| {
             if !f(*pos, chunk) {
                 self.messages
-                    .send_local_infallible(LocalMsg::ChangeChunkState { pos: *pos }, |b| {
-                        b.push(Self::UNLOAD)
+                    .send_after_packets(LocalMsg::ChangeChunkState { pos: *pos }, |b| {
+                        b.extend_from_slice(&[Self::UNLOAD])
                     });
 
                 false
@@ -240,7 +210,7 @@ impl ChunkLayer {
                 entry: oe,
             }),
             Entry::Vacant(ve) => ChunkEntry::Vacant(VacantChunkEntry {
-                height: self.info.height,
+                info: &self.info,
                 messages: &mut self.messages,
                 entry: ve,
             }),
@@ -338,17 +308,17 @@ impl ChunkLayer {
 
         let y = pos
             .y
-            .checked_sub(self.info.min_y / 4)
+            .checked_sub(self.info.min_y)
             .and_then(|y| y.try_into().ok())?;
 
-        if y >= self.info.height / 4 {
+        if y >= self.info.height {
             return None;
         }
 
         let chunk = self.chunk(pos)?;
 
-        let x = pos.x.rem_euclid(4) as u32;
-        let z = pos.z.rem_euclid(4) as u32;
+        let x = pos.x.rem_euclid(16) as u32;
+        let z = pos.z.rem_euclid(16) as u32;
 
         Some(chunk.biome(x, y, z))
     }
@@ -358,17 +328,17 @@ impl ChunkLayer {
 
         let y = pos
             .y
-            .checked_sub(self.info.min_y / 4)
+            .checked_sub(self.info.min_y)
             .and_then(|y| y.try_into().ok())?;
 
-        if y >= self.info.height / 4 {
+        if y >= self.info.height {
             return None;
         }
 
         let chunk = self.chunk_mut(pos)?;
 
-        let x = pos.x.rem_euclid(4) as u32;
-        let z = pos.z.rem_euclid(4) as u32;
+        let x = pos.x.rem_euclid(16) as u32;
+        let z = pos.z.rem_euclid(16) as u32;
 
         Some(chunk.set_biome(x, y, z, biome))
     }
@@ -442,232 +412,20 @@ impl ChunkLayer {
 }
 
 impl Layer for ChunkLayer {
-    type ExceptWriter<'a> = ExceptWriter<'a>;
-
-    type ViewWriter<'a> = ViewWriter<'a>;
-
-    type ViewExceptWriter<'a> = ViewExceptWriter<'a>;
-
-    type RadiusWriter<'a> = RadiusWriter<'a>;
-
-    type RadiusExceptWriter<'a> = RadiusExceptWriter<'a>;
-
-    fn except_writer(&mut self, except: Entity) -> Self::ExceptWriter<'_> {
-        ExceptWriter {
-            layer: self,
-            except,
-        }
-    }
-
-    fn view_writer(&mut self, pos: impl Into<ChunkPos>) -> Self::ViewWriter<'_> {
-        ViewWriter {
-            layer: self,
-            pos: pos.into(),
-        }
-    }
-
-    fn view_except_writer(
+    fn with_recipients<R>(
         &mut self,
-        pos: impl Into<ChunkPos>,
-        except: Entity,
-    ) -> Self::ViewExceptWriter<'_> {
-        ViewExceptWriter {
-            layer: self,
-            pos: pos.into(),
-            except,
-        }
-    }
-
-    fn radius_writer(
-        &mut self,
-        center: impl Into<BlockPos>,
-        radius: u32,
-    ) -> Self::RadiusWriter<'_> {
-        RadiusWriter {
-            layer: self,
-            center: center.into(),
-            radius,
-        }
-    }
-
-    fn radius_except_writer(
-        &mut self,
-        center: impl Into<BlockPos>,
-        radius: u32,
-        except: Entity,
-    ) -> Self::RadiusExceptWriter<'_> {
-        RadiusExceptWriter {
-            layer: self,
-            center: center.into(),
-            radius,
-            except,
-        }
+        recipients: Recipients,
+        except: Option<Entity>,
+        f: impl FnOnce(&mut PacketWriter<'_>) -> R,
+    ) -> R {
+        self.messages
+            .send_packets(self.info.threshold, recipients, except, f)
     }
 }
 
 impl WritePacket for ChunkLayer {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.messages.send_global(GlobalMsg::Packet, |b| {
-            PacketWriter::new(b, self.info.threshold).write_packet_fallible(packet)
-        })
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.messages
-            .send_global_infallible(GlobalMsg::Packet, |b| b.extend_from_slice(bytes));
-    }
-}
-
-pub struct ExceptWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    except: Entity,
-}
-
-impl WritePacket for ExceptWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_global(
-            GlobalMsg::PacketExcept {
-                except: self.except,
-            },
-            |b| PacketWriter::new(b, self.layer.info.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_global_infallible(
-            GlobalMsg::PacketExcept {
-                except: self.except,
-            },
-            |b| b.extend_from_slice(bytes),
-        )
-    }
-}
-
-pub struct ViewWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    pos: ChunkPos,
-}
-
-impl WritePacket for ViewWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer
-            .messages
-            .send_local(LocalMsg::PacketAt { pos: self.pos }, |b| {
-                PacketWriter::new(b, self.layer.info.threshold).write_packet_fallible(packet)
-            })
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer
-            .messages
-            .send_local_infallible(LocalMsg::PacketAt { pos: self.pos }, |b| {
-                b.extend_from_slice(bytes)
-            });
-    }
-}
-
-pub struct ViewExceptWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    pos: ChunkPos,
-    except: Entity,
-}
-
-impl WritePacket for ViewExceptWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_local(
-            LocalMsg::PacketAtExcept {
-                pos: self.pos,
-                except: self.except,
-            },
-            |b| PacketWriter::new(b, self.layer.info.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_local_infallible(
-            LocalMsg::PacketAtExcept {
-                pos: self.pos,
-                except: self.except,
-            },
-            |b| b.extend_from_slice(bytes),
-        );
-    }
-}
-
-pub struct RadiusWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    center: BlockPos,
-    radius: u32,
-}
-
-impl WritePacket for RadiusWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_local(
-            LocalMsg::RadiusAt {
-                center: self.center,
-                radius_squared: self.radius,
-            },
-            |b| PacketWriter::new(b, self.layer.info.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_local_infallible(
-            LocalMsg::RadiusAt {
-                center: self.center,
-                radius_squared: self.radius,
-            },
-            |b| b.extend_from_slice(bytes),
-        );
-    }
-}
-
-pub struct RadiusExceptWriter<'a> {
-    layer: &'a mut ChunkLayer,
-    center: BlockPos,
-    radius: u32,
-    except: Entity,
-}
-
-impl WritePacket for RadiusExceptWriter<'_> {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.layer.messages.send_local(
-            LocalMsg::RadiusAtExcept {
-                center: self.center,
-                radius_squared: self.radius,
-                except: self.except,
-            },
-            |b| PacketWriter::new(b, self.layer.info.threshold).write_packet_fallible(packet),
-        )
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.layer.messages.send_local_infallible(
-            LocalMsg::RadiusAtExcept {
-                center: self.center,
-                radius_squared: self.radius,
-                except: self.except,
-            },
-            |b| b.extend_from_slice(bytes),
-        );
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.with_recipients(Recipients::Global, None, f)
     }
 }
 
@@ -702,11 +460,11 @@ impl<'a> OccupiedChunkEntry<'a> {
     }
 
     pub fn insert(&mut self, chunk: UnloadedChunk) -> UnloadedChunk {
-        self.messages.send_local_infallible(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::OVERWRITE),
+            |b| b.extend_from_slice(&[ChunkLayer::OVERWRITE]),
         );
 
         self.entry.get_mut().insert(chunk)
@@ -721,11 +479,11 @@ impl<'a> OccupiedChunkEntry<'a> {
     }
 
     pub fn remove(self) -> UnloadedChunk {
-        self.messages.send_local_infallible(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::UNLOAD),
+            |b| b.extend_from_slice(&[ChunkLayer::UNLOAD]),
         );
 
         self.entry.remove().remove()
@@ -735,11 +493,11 @@ impl<'a> OccupiedChunkEntry<'a> {
         let pos = *self.entry.key();
         let chunk = self.entry.get_mut().remove();
 
-        self.messages.send_local_infallible(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::UNLOAD),
+            |b| b.extend_from_slice(&[ChunkLayer::UNLOAD]),
         );
 
         (pos, chunk)
@@ -748,21 +506,21 @@ impl<'a> OccupiedChunkEntry<'a> {
 
 #[derive(Debug)]
 pub struct VacantChunkEntry<'a> {
-    height: u32,
+    info: &'a ChunkLayerInfo,
     messages: &'a mut ChunkLayerMessages,
     entry: VacantEntry<'a, ChunkPos, LoadedChunk>,
 }
 
 impl<'a> VacantChunkEntry<'a> {
     pub fn insert(self, chunk: UnloadedChunk) -> &'a mut LoadedChunk {
-        let mut loaded = LoadedChunk::new(self.height);
+        let mut loaded = LoadedChunk::new(self.info.height, self.info.biome_registry_len);
         loaded.insert(chunk);
 
-        self.messages.send_local_infallible(
+        self.messages.send_after_packets(
             LocalMsg::ChangeChunkState {
                 pos: *self.entry.key(),
             },
-            |b| b.push(ChunkLayer::LOAD),
+            |b| b.extend_from_slice(&[ChunkLayer::LOAD]),
         );
 
         self.entry.insert(loaded)

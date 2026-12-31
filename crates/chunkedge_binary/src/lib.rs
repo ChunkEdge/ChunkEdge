@@ -15,7 +15,7 @@ mod text_component;
 mod var_int;
 mod var_long;
 
-pub use bounded::Bounded;
+pub use bounded::{BoundExceeded, Bounded};
 pub use either::Either;
 pub use id_or::IdOr;
 pub use id_set::IDSet;

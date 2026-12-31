@@ -45,7 +45,10 @@ pub(crate) fn stop_interaction(
 ) {
     for packet in packets.read() {
         if let Some(pkt) = packet.decode::<PlayerActionC2s>()
-            && pkt.action == PlayerAction::ReleaseUseItem
+            && matches!(
+                pkt.action,
+                PlayerAction::ReleaseUseItem | PlayerAction::CancelUseItem
+            )
             && let Ok(mut flags) = clients.get_mut(packet.client)
         {
             flags.set_using_item(false);

@@ -21,7 +21,7 @@ pub(crate) struct AttributeModifiers {
 
 #[derive(Deserialize, Debug)]
 pub(crate) struct StatusEffect {
-    id: u16,
+    id: u8,
     name: String,
     translation_key: String,
     category: StatusEffectCategory,
@@ -38,53 +38,7 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
     let effect_count = effects.len();
 
-    let effect_from_raw_id_arms = effects
-        .iter()
-        .map(|effect| {
-            let id = &effect.id;
-            let name = ident(effect.name.to_pascal_case());
-
-            quote! {
-                #id => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let effect_to_raw_id_arms = effects
-        .iter()
-        .map(|effect| {
-            let id = &effect.id;
-            let name = ident(effect.name.to_pascal_case());
-
-            quote! {
-                Self::#name => #id,
-            }
-        })
-        .collect::<TokenStream>();
-
-    let effect_from_ident_arms = effects
-        .iter()
-        .map(|effect| {
-            let path_name = &effect.name;
-            let ident_name = format!("minecraft:{}", effect.name);
-
-            let name = ident(path_name.to_pascal_case());
-            quote! {
-                #ident_name => Some(Self::#name),
-            }
-        })
-        .collect::<TokenStream>();
-
-    let effect_to_ident_arms = effects
-        .iter()
-        .map(|effect| {
-            let str_name = &effect.name;
-            let name = ident(str_name.to_pascal_case());
-            quote! {
-                Self::#name => ident!(#str_name),
-            }
-        })
-        .collect::<TokenStream>();
+    let effect_ids = crate::registry_ids("status effect", effects.iter().map(|effect| effect.id))?;
 
     let effect_to_translation_key_arms = effects
         .iter()
@@ -161,10 +115,16 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
         })
         .collect::<TokenStream>();
 
-    let effect_variants = effects
+    let (effect_names, effect_variants): (Vec<_>, Vec<_>) = effects
         .iter()
-        .map(|effect| ident(effect.name.to_pascal_case()))
-        .collect::<Vec<_>>();
+        .map(|effect| {
+            (
+                // TODO: put the full resource identifier in the extracted JSON.
+                format!("minecraft:{}", effect.name),
+                ident(effect.name.to_pascal_case()),
+            )
+        })
+        .unzip();
 
     Ok(quote! {
         use chunkedge_ident::{Ident, ident};
@@ -192,51 +152,48 @@ pub(crate) fn build() -> anyhow::Result<TokenStream> {
 
         /// Represents a status effect from the game
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+        #[repr(u8)]
         pub enum StatusEffect {
-            #(#effect_variants,)*
+            #(#effect_variants = #effect_ids,)*
         }
 
+        static EFFECTS_BY_IDENT: phf::Map<&'static str, StatusEffect> = phf::phf_map! {
+            #(#effect_names => StatusEffect::#effect_variants,)*
+        };
+
+        static EFFECTS_BY_ID: [StatusEffect; #effect_count] = StatusEffect::ALL;
+
         impl StatusEffect {
-            /// Constructs a effect from a raw item ID.
+            /// Constructs an effect from a raw effect ID.
             ///
             /// If the given ID is invalid, `None` is returned.
             pub const fn from_raw(id: u16) -> Option<Self> {
-                match id {
-                    #effect_from_raw_id_arms
-                    _ => None
-                }
+                crate::registry_id::lookup(&EFFECTS_BY_ID, id as u32)
             }
 
             /// Gets the raw effect ID from the effect
             pub const fn to_raw(self) -> u16 {
-                match self {
-                    #effect_to_raw_id_arms
-                }
+                self as u16
             }
 
-            /// Construct a effect from its `snake_case` name.
+            /// Construct an effect from its identifier.
             ///
             /// Returns `None` if the name is invalid.
             pub fn from_ident(id: Ident<&str>) -> Option<Self> {
-                match id.as_str() {
-                    #effect_from_ident_arms
-                    _ => None
-                }
+                EFFECTS_BY_IDENT.get(id.as_str()).copied()
             }
 
             /// Gets the identifier of this effect.
             pub const fn to_ident(self) -> Ident<&'static str> {
                 match self {
-                    #effect_to_ident_arms
+                    #(Self::#effect_variants => ident!(#effect_names),)*
                 }
             }
 
             /// Gets the name of this effect.
             /// Same as [`StatusEffect::to_ident`], but doesn't take ownership.
             pub const fn name(&self) -> Ident<&'static str> {
-                match self {
-                    #effect_to_ident_arms
-                }
+                self.to_ident()
             }
 
             /// Gets the translation key of this effect.

@@ -32,7 +32,6 @@ enum Node {
     },
 }
 
-#[cfg(test)]
 impl Node {
     fn bounds(&self) -> Aabb {
         match self {
@@ -87,6 +86,12 @@ impl Aabb {
 /// Obtains a chunk position for the purpose of placement in the BVH.
 pub trait GetChunkPos {
     fn chunk_pos(&self) -> ChunkPos;
+
+    /// A fixed range of recipient chunks, independent of view distance.
+    /// By default, recipients must have the position in view.
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        None
+    }
 }
 
 impl GetChunkPos for ChunkPos {
@@ -120,8 +125,10 @@ impl<T: GetChunkPos, const MAX_SURFACE_AREA: i32> ChunkBvh<T, MAX_SURFACE_AREA> 
 
     fn build_rec(&mut self, bounds: Aabb, value_range: Range<usize>) {
         if bounds.surface_area() <= MAX_SURFACE_AREA {
+            // Split by center so overlapping areas cannot prevent a split.
+            // Only the query bounds need to cover the full recipient area.
             self.nodes.push(Node::Leaf {
-                bounds,
+                bounds: query_bounds(&self.values[value_range.clone()]),
                 values: value_range.start as u32..value_range.end as u32,
             });
 
@@ -162,12 +169,16 @@ impl<T: GetChunkPos, const MAX_SURFACE_AREA: i32> ChunkBvh<T, MAX_SURFACE_AREA> 
         let right_idx = (self.nodes.len() - 1) as NodeIdx;
 
         self.nodes.push(Node::Internal {
-            bounds,
+            bounds: self.nodes[left_idx as usize]
+                .bounds()
+                .union(self.nodes[right_idx as usize].bounds()),
             left: left_idx,
             right: right_idx,
         });
     }
 
+    /// Visits matching values in unspecified order. Building the tree can
+    /// rearrange even values at the same chunk position.
     pub fn query<F: FnMut(&T)>(&self, view: ChunkView, mut f: F) {
         if let Some(root) = self.nodes.last() {
             let (min, max) = view.bounding_box();
@@ -190,7 +201,11 @@ impl<T: GetChunkPos, const MAX_SURFACE_AREA: i32> ChunkBvh<T, MAX_SURFACE_AREA> 
             Node::Leaf { bounds, values } => {
                 if bounds.intersects(view_aabb) {
                     for val in &self.values[values.start as usize..values.end as usize] {
-                        if view.contains(val.chunk_pos()) {
+                        let matches = match val.recipient_bounds() {
+                            Some((min, max)) => Aabb { min, max }.intersects(Aabb::point(view.pos)),
+                            None => view.contains(val.chunk_pos()),
+                        };
+                        if matches {
                             f(val)
                         }
                     }
@@ -231,13 +246,23 @@ impl<T: GetChunkPos, const MAX_SURFACE_AREA: i32> ChunkBvh<T, MAX_SURFACE_AREA> 
                 bounds: leaf_bounds,
                 values,
             } => {
-                let bounds = value_bounds(&self.values[values.start as usize..values.end as usize])
-                    .expect("leaf should be nonempty");
+                let bounds = query_bounds(&self.values[values.start as usize..values.end as usize]);
 
                 assert_eq!(*leaf_bounds, bounds);
             }
         }
     }
+}
+
+fn query_bounds<T: GetChunkPos>(values: &[T]) -> Aabb {
+    values
+        .iter()
+        .map(|value| match value.recipient_bounds() {
+            Some((min, max)) => Aabb { min, max },
+            None => Aabb::point(value.chunk_pos()),
+        })
+        .reduce(Aabb::union)
+        .expect("leaf should be nonempty")
 }
 
 fn value_bounds<T: GetChunkPos>(values: &[T]) -> Option<Aabb> {

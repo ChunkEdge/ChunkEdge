@@ -9,13 +9,12 @@ use chunkedge::entity::player::PlayerEntity;
 use chunkedge::entity::warden::WardenEntity;
 use chunkedge::entity::zombie::ZombieEntity;
 use chunkedge::entity::{
-    CatVariant, EntityLayerId, OnGround, PaintingVariant, PaintingVariantDefinition, Pose, entity,
-    hanging,
+    CatVariant, EntityLayerId, OnGround, PaintingVariant, PaintingVariantDefinition,
+    PaintingVariantRef, Pose, entity, hanging,
 };
 use chunkedge::nbt::{List, compound};
 use chunkedge::player_list::{Listed, PlayerListEntryBundle};
 use chunkedge::prelude::*;
-use chunkedge::protocol::IdOr;
 
 const FLOOR_Y: i32 = 64;
 const GRID_COLUMNS: i32 = 6;
@@ -127,7 +126,7 @@ enum MetadataCase {
         has_pressure_plate: bool,
     },
     Cat(CatVariant),
-    Painting(IdOr<PaintingVariantDefinition>),
+    Painting(PaintingVariantRef),
     Enderman(Option<BlockState>),
 }
 
@@ -175,13 +174,9 @@ impl MetadataCase {
                 match other {
                     MetadataCase::Cat(variant) => format!("{variant:?}"),
                     MetadataCase::Painting(variant) => match variant {
-                        IdOr::Id(id) => {
-                            format!(
-                                "{:?}",
-                                PaintingVariant::from_registry_id(*id).expect("Wrong paining ID")
-                            )
-                        }
-                        IdOr::Inline(def) => def
+                        PaintingVariantRef::Vanilla(variant) => format!("{variant:?}"),
+                        PaintingVariantRef::Id(id) => id.id().to_string(),
+                        PaintingVariantRef::Inline(def) => def
                             .asset_id
                             .split(':')
                             .next_back()
@@ -200,7 +195,7 @@ impl MetadataCase {
                     }
                 },
                 {
-                    if let MetadataCase::Painting(IdOr::Inline(inline)) = other {
+                    if let MetadataCase::Painting(PaintingVariantRef::Inline(inline)) = other {
                         format!("inline {}x{}", inline.width, inline.height)
                     } else {
                         "Static sample".into()
@@ -309,9 +304,9 @@ fn setup(
     let other_cases: &[MetadataCase] = &[
         MetadataCase::Cat(CatVariant::AllBlack),
         MetadataCase::Cat(CatVariant::Tabby),
-        MetadataCase::Painting(IdOr::id(PaintingVariant::Aztec.registry_id())),
-        MetadataCase::Painting(IdOr::id(PaintingVariant::Bouquet.registry_id())),
-        MetadataCase::Painting(IdOr::inline(PaintingVariantDefinition {
+        MetadataCase::Painting(PaintingVariantRef::Vanilla(PaintingVariant::Aztec)),
+        MetadataCase::Painting(PaintingVariantRef::Vanilla(PaintingVariant::Bouquet)),
+        MetadataCase::Painting(PaintingVariantRef::Inline(PaintingVariantDefinition {
             width: 2,
             height: 1,
             asset_id: "minecraft:fighters".to_owned(),
@@ -431,7 +426,7 @@ fn spawn_painting_variant(
     commands: &mut Commands,
     position: Position,
     layer: EntityLayerId,
-    variant: IdOr<PaintingVariantDefinition>,
+    variant: PaintingVariantRef,
 ) -> Entity {
     commands
         .spawn((

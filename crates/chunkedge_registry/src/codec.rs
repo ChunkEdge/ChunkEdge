@@ -1,28 +1,42 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use chunkedge_ident::Ident;
-use chunkedge_nbt::{Compound, List, Value, compound};
+use chunkedge_nbt::value::ValueRef;
+use chunkedge_nbt::{Compound, Value};
 use tracing::error;
 
-use crate::RegistrySet;
+type EntryIds = BTreeMap<Ident<String>, BTreeMap<Ident<String>, i32>>;
 
-pub(super) fn build(app: &mut App) {
-    app.init_resource::<RegistryCodec>()
-        .add_systems(PostUpdate, cache_registry_codec.in_set(RegistrySet));
+/// Mutable registry definitions available during [`crate::RegistrySetup`].
+/// During setup, biome and dimension entries live exclusively in
+/// [`crate::StartupBiomes`] and [`crate::StartupDimensionTypes`]. Reinserting
+/// either registry through [`Self::registries_mut`] fails startup.
+#[derive(Resource, Debug)]
+pub struct StartupCodec {
+    registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
+    synchronized: BTreeSet<Ident<String>>,
 }
 
-/// Contains the registry codec sent to all players while joining. This contains
-/// information for biomes and dimensions among other things.
+/// Final registry entries and network IDs sent to joining clients.
+/// Only registry setup can produce a codec. Bevy rejects mutable access after setup.
 ///
-/// Generally, end users should not manipulate the registry codec directly. Use
-/// one of the other registry resources instead.
+/// ```compile_fail
+/// use bevy_ecs::world::World;
+/// use chunkedge_registry::RegistryCodec;
+/// fn replace(world: &mut World, other: RegistryCodec) {
+///     *world.resource_mut::<RegistryCodec>() = other;
+/// }
+/// ```
+///
+/// ```compile_fail
+/// let codec = chunkedge_registry::RegistryCodec::default();
+/// ```
 #[derive(Resource, Debug)]
+#[component(immutable)]
 pub struct RegistryCodec {
-    pub registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
-    // TODO: store this in binary form?
-    cached_codec: Compound,
+    registries: BTreeMap<Ident<String>, Vec<RegistryValue>>,
+    ids: EntryIds,
 }
 
 #[derive(Clone, Debug)]
@@ -32,8 +46,40 @@ pub struct RegistryValue {
 }
 
 impl RegistryCodec {
-    pub fn cached_codec(&self) -> &Compound {
-        &self.cached_codec
+    /// All registry entries, grouped by registry name.
+    pub fn registries(&self) -> &BTreeMap<Ident<String>, Vec<RegistryValue>> {
+        &self.registries
+    }
+
+    /// Looks up a network ID by fully qualified registry and entry name.
+    pub fn entry_id(&self, registry: &str, name: &str) -> Option<i32> {
+        self.ids.get(registry)?.get(name).copied()
+    }
+
+    pub fn registry(&self, registry_key: Ident<&str>) -> &Vec<RegistryValue> {
+        self.registries
+            .get(registry_key.as_str())
+            .unwrap_or_else(|| panic!("missing registry for {registry_key}"))
+    }
+}
+
+impl StartupCodec {
+    pub(super) fn take_registry(&mut self, key: Ident<&str>) -> Vec<RegistryValue> {
+        self.registries
+            .remove(key.as_str())
+            .unwrap_or_else(|| panic!("missing registry for {key}"))
+    }
+
+    pub(super) fn insert_typed(&mut self, key: Ident<&str>, entries: Vec<RegistryValue>) {
+        assert!(
+            !self.registries.contains_key(key.as_str()),
+            "configure {key} through its typed startup resource"
+        );
+        self.registries.insert(key.into(), entries);
+    }
+
+    pub fn registries_mut(&mut self) -> &mut BTreeMap<Ident<String>, Vec<RegistryValue>> {
+        &mut self.registries
     }
 
     pub fn registry(&self, registry_key: Ident<&str>) -> &Vec<RegistryValue> {
@@ -42,19 +88,19 @@ impl RegistryCodec {
             .unwrap_or_else(|| panic!("missing registry for {registry_key}"))
     }
 
+    /// # Panics
+    ///
+    /// Panics if the registry is missing.
+    #[track_caller]
     pub fn registry_mut(&mut self, registry_key: Ident<&str>) -> &mut Vec<RegistryValue> {
-        self.registries
+        self.registries_mut()
             .get_mut(registry_key.as_str())
             .unwrap_or_else(|| panic!("missing registry for {registry_key}"))
     }
 }
 
-impl Default for RegistryCodec {
+impl Default for StartupCodec {
     fn default() -> Self {
-        // TODO: we might want to reorder the biome registry so that the
-        // biome ID match with the actual biomes see https://minecraft.fandom.com/wiki/Biome/ID
-        // maybe this could be handled in the extractor or we just ignore it, since
-        // biomes can be added/removed at runtime.
         let codec = include_bytes!("../extracted/registry_codec.json");
         let compound = serde_json::from_slice::<Compound>(codec)
             .expect("failed to decode vanilla registry codec");
@@ -86,36 +132,103 @@ impl Default for RegistryCodec {
         }
 
         Self {
+            synchronized: registries.keys().cloned().collect(),
             registries,
-            // Cache will be created later.
-            cached_codec: Compound::new(),
         }
     }
 }
 
-fn cache_registry_codec(codec: ResMut<RegistryCodec>) {
-    if codec.is_changed() {
-        let codec = codec.into_inner();
-
-        codec.cached_codec.clear();
-
-        for (reg_name, reg) in &codec.registries {
-            let mut value = vec![];
-
-            for (id, v) in reg.iter().enumerate() {
-                value.push(compound! {
-                    "id" => id as i32,
-                    "name" => v.name.as_str(),
-                    "element" => v.element.clone(),
-                });
+impl StartupCodec {
+    pub(super) fn finalize(self) -> RegistryCodec {
+        let mut ids = BTreeMap::new();
+        for (key, entries) in &self.registries {
+            assert!(
+                self.synchronized.contains(key),
+                "vanilla does not synchronize registry {key}"
+            );
+            let mut names = BTreeMap::new();
+            for (id, entry) in entries.iter().enumerate() {
+                assert!(
+                    names.insert(entry.name.clone(), id as i32).is_none(),
+                    "duplicate entry {} in registry {key}",
+                    entry.name
+                );
             }
-
-            let registry = compound! {
-                "type" => reg_name.as_str(),
-                "value" => List::Compound(value),
-            };
-
-            codec.cached_codec.insert(reg_name.as_str(), registry);
+            ids.insert(key.clone(), names);
         }
+        let codec = RegistryCodec {
+            registries: self.registries,
+            ids,
+        };
+
+        // Vanilla requires nonempty registries for variants and resolves specific
+        // entries while building default components during login.
+        let required: BTreeMap<&str, Vec<&str>> = serde_json::from_slice(include_bytes!(
+            "../extracted/required_registry_entries.json"
+        ))
+        .expect("failed to decode required registry entries");
+        for (registry, entries) in required {
+            assert!(
+                codec
+                    .registries
+                    .get(registry)
+                    .is_some_and(|values| !values.is_empty()),
+                "registry {registry} must contain at least one entry"
+            );
+            for name in entries {
+                assert!(
+                    codec.entry_id(registry, name).is_some(),
+                    "registry {registry} is missing required entry {name}"
+                );
+            }
+        }
+        codec.validate_references();
+        codec
+    }
+}
+
+impl RegistryCodec {
+    fn validate_references(&self) {
+        let references: BTreeMap<&str, BTreeMap<&str, &str>> =
+            serde_json::from_slice(include_bytes!("../extracted/registry_references.json"))
+                .expect("failed to decode registry references");
+
+        for (source, fields) in references {
+            let Some(entries) = self.registries.get(source) else {
+                continue;
+            };
+            for (path, target) in fields {
+                let fields = path.split('/').skip(1).collect::<Vec<_>>();
+                for entry in entries {
+                    visit_references(entry.element.as_value_ref(), &fields, &|name| {
+                        let name = Ident::new(name).expect("invalid registry reference");
+                        assert!(
+                            self.entry_id(target, name.as_str()).is_some(),
+                            "{source} entry {} at {path} references missing {target} entry {name}",
+                            entry.name
+                        );
+                    });
+                }
+            }
+        }
+    }
+}
+
+// Follow only fields where vanilla resolved a holder. Other strings, such as
+// asset IDs, can have the same names as registry entries.
+fn visit_references(value: ValueRef, path: &[&str], visit: &impl Fn(&str)) {
+    match (value, path) {
+        (ValueRef::String(name), []) => visit(name),
+        (ValueRef::Compound(compound), [field, rest @ ..]) => {
+            if let Some(child) = compound.get(*field) {
+                visit_references(child.as_value_ref(), rest, visit);
+            }
+        }
+        (ValueRef::List(items), ["*", rest @ ..]) => {
+            for item in items {
+                visit_references(item, rest, visit);
+            }
+        }
+        _ => {}
     }
 }

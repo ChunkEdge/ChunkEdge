@@ -44,6 +44,7 @@ impl Default for EntityHitboxSettings {
 
 impl Plugin for HitboxPlugin {
     fn build(&self, app: &mut App) {
+        install_variant_tables(app);
         app.init_resource::<EntityHitboxSettings>()
             .configure_sets(
                 PreUpdate,
@@ -168,7 +169,7 @@ struct HitboxEntityQuery {
     shulker_face: Option<&'static shulker::AttachFace>,
 }
 
-fn update_hitbox_shape(mut query: Query<HitboxEntityQuery>) {
+fn update_hitbox_shape(mut query: Query<HitboxEntityQuery>, tables: Res<VariantTables>) {
     for mut entity in &mut query {
         let kind = *entity.kind;
         if kind == EntityKind::MARKER {
@@ -242,7 +243,7 @@ fn update_hitbox_shape(mut query: Query<HitboxEntityQuery>) {
             bounds = Aabb::new(center - size / 2.0, center + size / 2.0);
         }
         if let (Some(variant), Some(facing)) = (entity.painting, entity.facing) {
-            bounds = painting_hitbox(&variant.0, facing.0);
+            bounds = painting_hitbox(&variant.0, facing.0, &tables);
         }
         if let (Some(peek), Some(face)) = (entity.shulker_peek, entity.shulker_face) {
             let mut min = DVec3::new(-0.5, 0.0, -0.5) * scale;
@@ -279,11 +280,42 @@ fn direction_vector(direction: Direction) -> DVec3 {
     }
 }
 
-fn painting_hitbox(variant: &IdOr<PaintingVariantDefinition>, facing: Direction) -> Aabb {
-    let size = match variant {
-        IdOr::Id(id) => PaintingVariant::from_registry_id(*id)
-            .map_or_else(|| UVec3::splat(1), PaintingVariant::hitbox_bounds),
-        IdOr::Inline(inline) => inline_painting_hitbox_bounds(inline),
+pub(super) fn painting_sizes(codec: Option<&RegistryCodec>) -> Vec<UVec3> {
+    let Some(codec) = codec else {
+        return PaintingVariant::ALL
+            .into_iter()
+            .map(PaintingVariant::hitbox_bounds)
+            .collect();
+    };
+    codec.registries()["minecraft:painting_variant"]
+        .iter()
+        .map(|entry| {
+            let chunkedge_nbt::Value::Compound(data) = &entry.element else {
+                panic!("invalid painting definition {}", entry.name);
+            };
+            let dimension = |key: &str| {
+                data.get(key)
+                    .and_then(|v| v.as_i32())
+                    .filter(|&n| n > 0)
+                    .unwrap_or_else(|| panic!("invalid {key} for painting {}", entry.name))
+            };
+            painting_size(dimension("width"), dimension("height"))
+        })
+        .collect()
+}
+
+pub(super) fn painting_hitbox(
+    variant: &PaintingVariantRef,
+    facing: Direction,
+    tables: &VariantTables,
+) -> Aabb {
+    let size = match variant.network_value(tables) {
+        IdOr::Id(id) => tables
+            .painting_sizes
+            .get(id.id() as usize)
+            .copied()
+            .unwrap_or(UVec3::ONE),
+        IdOr::Inline(inline) => painting_size(inline.width, inline.height),
     };
     let normal = match facing {
         Direction::Down | Direction::Up => DVec3::Z,
@@ -301,14 +333,7 @@ fn painting_hitbox(variant: &IdOr<PaintingVariantDefinition>, facing: Direction)
     Aabb::new(center - size / 2.0, center + size / 2.0)
 }
 
-fn inline_painting_hitbox_bounds(inline: &PaintingVariantDefinition) -> UVec3 {
-    let width = u32::try_from(inline.width)
-        .ok()
-        .filter(|&n| n > 0)
-        .unwrap_or(1);
-    let height = u32::try_from(inline.height)
-        .ok()
-        .filter(|&n| n > 0)
-        .unwrap_or(1);
-    UVec3::new(width, height, width)
+fn painting_size(width: i32, height: i32) -> UVec3 {
+    let width = width.max(1) as u32;
+    UVec3::new(width, height.max(1) as u32, width)
 }

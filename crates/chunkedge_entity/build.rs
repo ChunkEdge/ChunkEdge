@@ -5,7 +5,7 @@ use chunkedge_build_utils::{ident, rerun_if_changed, write_generated_file};
 use heck::{ToPascalCase, ToShoutySnakeCase, ToSnakeCase};
 use proc_macro2::TokenStream;
 use quote::quote;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 #[path = "build/entity_enums.rs"]
 mod entity_enums;
@@ -20,19 +20,15 @@ struct Entity {
     parent: Option<String>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
-struct EntityTypes {
+#[derive(Deserialize)]
+struct Metadata {
     entity_type: BTreeMap<String, i32>,
-}
-
-#[derive(Deserialize)]
-struct TrackedDataHandlers {
+    entity_status: BTreeMap<String, u8>,
+    entity_animation: BTreeMap<String, u8>,
     tracked_data_handler: BTreeMap<String, u8>,
-}
-
-#[derive(Deserialize)]
-struct PaintingVariants {
-    painting_variant: BTreeMap<String, i32>,
+    tracked_registries: BTreeMap<String, BTreeMap<String, i32>>,
+    #[serde(flatten)]
+    enums: BTreeMap<String, BTreeMap<String, i32>>,
 }
 
 #[derive(Deserialize)]
@@ -45,8 +41,9 @@ struct PaintingDimensions {
 struct Field {
     name: String,
     index: u8,
-    #[serde(flatten)]
-    default_value: Value,
+    #[serde(rename = "type")]
+    kind: String,
+    default_value: serde_json::Value,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -55,14 +52,14 @@ struct Attribute {
     base_value: f64,
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(untagged)]
 enum PaintingVariantValue {
     Identifier(String),
     Inline(PaintingVariantInline),
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 struct PaintingVariantInline {
     width: i32,
     height: i32,
@@ -71,7 +68,7 @@ struct PaintingVariantInline {
     author: Option<String>,
 }
 
-#[derive(Deserialize, Serialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "type", content = "default_value", rename_all = "snake_case")]
 #[allow(dead_code)]
 enum Value {
@@ -105,18 +102,11 @@ enum Value {
     },
     OptionalUnsignedInt(Option<i32>),
     Pose(String),
-    CatVariant(String),
-    CatSoundVariant(String),
-    CowVariant(String),
-    CowSoundVariant(String),
-    WolfVariant(String),
-    WolfSoundVariant(String),
-    FrogVariant(String),
-    PigVariant(String),
-    PigSoundVariant(String),
-    ChickenVariant(String),
-    ChickenSoundVariant(String),
-    ZombieNautilusVariant(String),
+    #[serde(skip)]
+    RegistryVariant {
+        registry: String,
+        name: String,
+    },
     OptionalGlobalPos(Option<()>), // TODO
     PaintingVariant(PaintingVariantValue),
     SnifferState(String),
@@ -139,7 +129,7 @@ enum Value {
     DyeColor(i32),
 }
 
-#[derive(Deserialize, Serialize, Debug, Clone, Copy)]
+#[derive(Deserialize, Debug, Clone, Copy)]
 struct BlockPos {
     x: i32,
     y: i32,
@@ -147,18 +137,6 @@ struct BlockPos {
 }
 
 impl Value {
-    fn type_id(&self, handlers: &BTreeMap<String, u8>) -> anyhow::Result<u8> {
-        let value = serde_json::to_value(self).context("failed to serialize tracked-data value")?;
-        let name = value["type"]
-            .as_str()
-            .context("serialized tracked-data value has no type")?;
-
-        handlers
-            .get(name)
-            .copied()
-            .with_context(|| format!("missing tracked-data handler {name} in misc.json"))
-    }
-
     fn field_type(&self) -> TokenStream {
         match self {
             Value::Byte(_) => quote!(i8),
@@ -186,21 +164,13 @@ impl Value {
             Value::VillagerData { .. } => quote!(crate::VillagerData),
             Value::OptionalUnsignedInt(_) => quote!(Option<i32>),
             Value::Pose(_) => quote!(crate::Pose),
-            Value::CatVariant(_) => quote!(crate::CatVariant),
-            Value::CatSoundVariant(_) => quote!(crate::CatSoundVariant),
-            Value::CowVariant(_) => quote!(crate::CowVariant),
-            Value::CowSoundVariant(_) => quote!(crate::CowSoundVariant),
-            Value::WolfVariant(_) => quote!(crate::WolfVariant),
-            Value::WolfSoundVariant(_) => quote!(crate::WolfSoundVariant),
-            Value::FrogVariant(_) => quote!(crate::FrogVariant),
-            Value::PigVariant(_) => quote!(crate::PigVariant),
-            Value::PigSoundVariant(_) => quote!(crate::PigSoundVariant),
-            Value::ChickenVariant(_) => quote!(crate::ChickenVariant),
-            Value::ChickenSoundVariant(_) => quote!(crate::ChickenSoundVariant),
-            Value::ZombieNautilusVariant(_) => quote!(crate::ZombieNautilusVariant),
+            Value::RegistryVariant { registry, .. } => {
+                let ty = ident(registry.to_pascal_case());
+                quote!(crate::#ty)
+            }
             Value::OptionalGlobalPos(_) => quote!(()), // TODO
             Value::PaintingVariant(_) => {
-                quote!(chunkedge_binary::IdOr<crate::PaintingVariantDefinition>)
+                quote!(crate::PaintingVariantRef)
             }
             Value::SnifferState(_) => quote!(crate::SnifferState),
             Value::ArmadilloState(_) => quote!(crate::ArmadilloState),
@@ -294,53 +264,10 @@ impl Value {
                 let variant = ident(entity_enums::variant_name(p));
                 quote!(crate::Pose::#variant)
             }
-            Value::CatVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::CatVariant::#variant)
-            }
-            Value::CatSoundVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::CatSoundVariant::#variant)
-            }
-            Value::CowVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::CowVariant::#variant)
-            }
-            Value::CowSoundVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::CowSoundVariant::#variant)
-            }
-            Value::WolfVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::WolfVariant::#variant)
-            }
-            Value::WolfSoundVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::WolfSoundVariant::#variant)
-            }
-            Value::FrogVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::FrogVariant::#variant)
-            }
-            Value::PigVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::PigVariant::#variant)
-            }
-            Value::PigSoundVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::PigSoundVariant::#variant)
-            }
-            Value::ChickenVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::ChickenVariant::#variant)
-            }
-            Value::ChickenSoundVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::ChickenSoundVariant::#variant)
-            }
-            Value::ZombieNautilusVariant(c) => {
-                let variant = ident(entity_enums::variant_name(c));
-                quote!(crate::ZombieNautilusVariant::#variant)
+            Value::RegistryVariant { registry, name } => {
+                let ty = ident(registry.to_pascal_case());
+                let variant = ident(entity_enums::variant_name(name));
+                quote!(crate::#ty::#variant)
             }
             Value::OptionalGlobalPos(gp) => {
                 assert!(gp.is_none());
@@ -349,7 +276,7 @@ impl Value {
             Value::PaintingVariant(p) => match p {
                 PaintingVariantValue::Identifier(painting) => {
                     let variant = ident(entity_enums::variant_name(painting));
-                    quote!(chunkedge_binary::IdOr::id(crate::PaintingVariant::#variant as i32))
+                    quote!(crate::PaintingVariantRef::Vanilla(crate::PaintingVariant::#variant))
                 }
                 PaintingVariantValue::Inline(inline) => {
                     let PaintingVariantInline {
@@ -373,7 +300,7 @@ impl Value {
                     };
 
                     quote! {
-                        chunkedge_binary::IdOr::inline(crate::PaintingVariantDefinition {
+                        crate::PaintingVariantRef::Inline(crate::PaintingVariantDefinition {
                             width: #width,
                             height: #height,
                             asset_id: #asset_id.to_owned(),
@@ -419,7 +346,6 @@ impl Value {
             Value::Int(_) | Value::DyeColor(_) => quote!(VarInt(#self_lvalue)),
             Value::OptionalUnsignedInt(_) => quote!(OptionalInt(#self_lvalue)),
             Value::OptionalBlockState(_) => quote!(OptionalBlockState(#self_lvalue)),
-            Value::PaintingVariant(_) => quote!(TrackedPaintingVariant(&#self_lvalue)),
             Value::Component(_) => {
                 quote!(chunkedge_binary::TextComponent::from(#self_lvalue.clone()))
             }
@@ -444,19 +370,31 @@ pub fn main() -> anyhow::Result<()> {
         "extracted/entity_hitboxes.json",
     ]);
 
-    write_generated_file(build_entities()?, "entity.rs")?;
-    write_generated_file(entity_enums::build()?, "entity_enums.rs")?;
-    write_generated_file(build_painting_variant()?, "painting_variant.rs")?;
-    write_generated_file(build_entity_hitbox_defaults()?, "entity_hitbox_defaults.rs")?;
+    let metadata: Metadata = serde_json::from_str(chunkedge_generated::extracted::MISC_JSON)?;
+    let entities: Entities = serde_json::from_str(include_str!("extracted/entities.json"))?;
+    write_generated_file(
+        entity_enums::build(&metadata, &entities)?,
+        "entity_enums.rs",
+    )?;
+    write_generated_file(build_entities(&metadata, entities)?, "entity.rs")?;
+    write_generated_file(build_painting_variant(&metadata)?, "painting_variant.rs")?;
+    write_generated_file(
+        build_entity_hitbox_defaults(&metadata)?,
+        "entity_hitbox_defaults.rs",
+    )?;
 
     Ok(())
 }
 
-fn build_painting_variant() -> anyhow::Result<TokenStream> {
-    let paintings: PaintingVariants =
-        serde_json::from_str(chunkedge_generated::extracted::MISC_JSON)
-            .context("failed to deserialize painting variants from misc.json")?;
-    let mut paintings: Vec<_> = paintings.painting_variant.into_iter().collect();
+fn build_painting_variant(metadata: &Metadata) -> anyhow::Result<TokenStream> {
+    let paintings = metadata
+        .tracked_registries
+        .get("painting_variant")
+        .context("missing painting variants in misc.json")?;
+    let mut paintings: Vec<_> = paintings
+        .iter()
+        .map(|(name, &id)| (name.as_str(), id))
+        .collect();
     paintings.sort_by_key(|(_, id)| *id);
     // paintings.json is the extractor's standalone copy of the painting_variant registry codec.
     let dimensions: BTreeMap<String, PaintingDimensions> =
@@ -480,7 +418,7 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|(name, id)| {
             let variant = ident(name.to_pascal_case());
-            let default = (name == "alban").then(|| quote!(#[default]));
+            let default = (*name == "alban").then(|| quote!(#[default]));
             quote! { #default #variant = #id, }
         })
         .collect();
@@ -488,6 +426,9 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
         .iter()
         .map(|(name, _)| ident(name.to_pascal_case()))
         .collect();
+    let keys = paintings
+        .iter()
+        .map(|(name, _)| format!("minecraft:{name}"));
     let sizes: Vec<_> = paintings
         .iter()
         .map(|(name, _)| {
@@ -503,7 +444,7 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
         .collect::<anyhow::Result<_>>()?;
 
     anyhow::ensure!(
-        paintings.iter().any(|(name, _)| name == "alban"),
+        paintings.iter().any(|(name, _)| *name == "alban"),
         "painting variants must contain the default alban"
     );
 
@@ -517,10 +458,14 @@ fn build_painting_variant() -> anyhow::Result<TokenStream> {
         impl PaintingVariant {
             pub const ALL: [Self; #count] = [#(Self::#names,)*];
 
+            const NAMES: [&str; #count] = [#(#keys,)*];
+
+            /// The ID in the unmodified vanilla registry.
             pub fn registry_id(self) -> chunkedge_protocol::RegistryId {
                 chunkedge_protocol::RegistryId::new(self as i32)
             }
 
+            /// Looks up an ID in the unmodified vanilla registry.
             pub fn from_registry_id(id: chunkedge_protocol::RegistryId) -> Option<Self> {
                 let idx = usize::try_from(id.id()).ok()?;
                 Self::ALL.get(idx).copied()
@@ -548,19 +493,17 @@ struct HitboxVariant {
     baby: Option<BTreeMap<String, ExtractedHitbox>>,
 }
 
-fn build_entity_hitbox_defaults() -> anyhow::Result<TokenStream> {
+fn build_entity_hitbox_defaults(metadata: &Metadata) -> anyhow::Result<TokenStream> {
     let hitboxes: BTreeMap<String, Vec<HitboxVariant>> =
         serde_json::from_str(include_str!("extracted/entity_hitboxes.json"))?;
-    let entity_types: EntityTypes =
-        serde_json::from_str(chunkedge_generated::extracted::MISC_JSON)?;
     anyhow::ensure!(
-        hitboxes.keys().eq(entity_types.entity_type.keys()),
+        hitboxes.keys().eq(metadata.entity_type.keys()),
         "hitbox extraction must cover every entity type"
     );
     let mut templates = Vec::<ExtractedHitbox>::new();
     let mut kinds = Vec::new();
     for (name, variants) in hitboxes {
-        let id = entity_types.entity_type[&name];
+        let id = metadata.entity_type[&name];
         anyhow::ensure!(!variants.is_empty(), "missing hitbox variants for {name}");
         let mut variant_arms = Vec::new();
         for (variant, sample) in variants.into_iter().enumerate() {
@@ -635,21 +578,7 @@ fn build_entity_hitbox_defaults() -> anyhow::Result<TokenStream> {
     })
 }
 
-fn build_entities() -> anyhow::Result<TokenStream> {
-    let misc = chunkedge_generated::extracted::MISC_JSON;
-    let entity_types = serde_json::from_str::<EntityTypes>(misc)
-        .context("failed to deserialize misc.json")?
-        .entity_type;
-    let handlers = serde_json::from_str::<TrackedDataHandlers>(misc)
-        .context("failed to deserialize tracked-data handlers from misc.json")?
-        .tracked_data_handler;
-
-    let entities: Entities =
-        serde_json::from_str::<Entities>(include_str!("extracted/entities.json"))
-            .context("failed to deserialize entities.json")?
-            .into_iter()
-            .collect();
-
+fn build_entities(metadata: &Metadata, entities: Entities) -> anyhow::Result<TokenStream> {
     let mut entity_kind_consts = TokenStream::new();
     let mut entity_kind_fmt_args = TokenStream::new();
     let mut translation_key_arms = TokenStream::new();
@@ -713,7 +642,7 @@ fn build_entities() -> anyhow::Result<TokenStream> {
 
         // Is this a concrete entity type?
         if let Some(entity_type) = entity.typ {
-            let entity_type_id = entity_types[&entity_type];
+            let entity_type_id = metadata.entity_type[&entity_type];
 
             entity_kind_consts.extend([quote! {
                 pub const #stripped_shouty_entity_name_ident: EntityKind = EntityKind(#entity_type_id);
@@ -765,8 +694,22 @@ fn build_entities() -> anyhow::Result<TokenStream> {
                 "duplicate Rust component {pascal_field_name_ident} in {entity_name}"
             );
             let snake_field_name = field.name.to_snake_case();
-            let inner_type = field.default_value.field_type();
-            let default_expr = field.default_value.default_expr();
+            let handler = &field.kind;
+            let is_variant = metadata.tracked_registries.contains_key(handler);
+            let value = if is_variant && handler != "painting_variant" {
+                Value::RegistryVariant {
+                    registry: handler.clone(),
+                    name: serde_json::from_value(field.default_value.clone())?,
+                }
+            } else {
+                serde_json::from_value(serde_json::json!({
+                    "type": handler,
+                    "default_value": field.default_value,
+                }))
+                .with_context(|| format!("invalid {handler} default in {entity_name}"))?
+            };
+            let inner_type = value.field_type();
+            let default_expr = value.default_expr();
 
             module_body.extend([quote! {
                 #[derive(bevy_ecs::component::Component, PartialEq, Clone, Debug, ::derive_more::Deref, ::derive_more::DerefMut)]
@@ -791,23 +734,42 @@ fn build_entities() -> anyhow::Result<TokenStream> {
             system_names.push(quote!(#system_name_ident));
 
             let data_index = field.index;
-            let data_type = field.default_value.type_id(&handlers)?;
-            let encodable_expr = field.default_value.encodable_expr(quote!(value.0));
+            let data_type = metadata
+                .tracked_data_handler
+                .get(handler)
+                .with_context(|| format!("missing tracked-data handler {handler} in misc.json"))?;
+            let tables_param = is_variant.then(|| quote!(tables: Res<VariantTables>,));
+            let encodable_expr = if is_variant {
+                quote!(value.0.network_value(&tables))
+            } else {
+                value.encodable_expr(quote!(value.0))
+            };
+
+            let insert =
+                quote!(tracked_data.insert_init_value(#data_index, #data_type, #encodable_expr););
+            let init = if is_variant {
+                // Some client defaults (notably paintings) depend on registry order.
+                insert
+            } else {
+                quote! {
+                    if *value == Default::default() {
+                        tracked_data.remove_init_value(#data_index);
+                    } else {
+                        #insert
+                    }
+                }
+            };
 
             systems.extend([quote! {
                 #[allow(clippy::needless_borrow)]
                 #[allow(clippy::suspicious_else_formatting)]
                 #[allow(clippy::needless_borrows_for_generic_args)]
                 fn #system_name_ident(
+                    #tables_param
                     mut query: Query<(&#component_path, &mut tracked_data::TrackedData), Changed<#component_path>>
                 ) {
                     for (value, mut tracked_data) in &mut query {
-                        if *value == Default::default() {
-                            tracked_data.remove_init_value(#data_index);
-                        } else {
-                            tracked_data.insert_init_value(#data_index, #data_type, #encodable_expr);
-                        }
-
+                        #init
                         if !tracked_data.is_added() {
                             tracked_data.append_update_value(#data_index, #data_type, #encodable_expr);
                         }
@@ -915,39 +877,13 @@ fn build_entities() -> anyhow::Result<TokenStream> {
     derived_system_names.push(quote!(update_living_and_player_absorption));
     derived_system_names.push(quote!(update_living_attributes));
 
-    #[derive(Deserialize, Debug)]
-    struct MiscEntityData {
-        entity_status: BTreeMap<String, u8>,
-        entity_animation: BTreeMap<String, u8>,
-    }
-
-    let misc_entity_data: MiscEntityData =
-        serde_json::from_str(chunkedge_generated::extracted::MISC_JSON)?;
-
-    let entity_status_variants = misc_entity_data
-        .entity_status
-        .into_iter()
-        .map(|(name, code)| {
-            let name = ident(name.to_pascal_case());
-            let code = code as isize;
-
-            quote! {
-                #name = #code,
-            }
-        });
-
-    let entity_animation_variants =
-        misc_entity_data
-            .entity_animation
-            .into_iter()
-            .map(|(name, code)| {
-                let name = ident(name.to_pascal_case());
-                let code = code as isize;
-
-                quote! {
-                    #name = #code,
-                }
-            });
+    let enum_variant = |(name, &code): (&String, &u8)| {
+        let name = ident(name.to_pascal_case());
+        let code = code as isize;
+        quote! { #name = #code, }
+    };
+    let entity_status_variants = metadata.entity_status.iter().map(enum_variant);
+    let entity_animation_variants = metadata.entity_animation.iter().map(enum_variant);
 
     Ok(quote! {
         use chunkedge_generated::attributes::EntityAttribute;
@@ -999,6 +935,7 @@ fn build_entities() -> anyhow::Result<TokenStream> {
         }
 
         fn add_tracked_data_systems(app: &mut App) {
+            install_variant_tables(app);
             #systems
 
             #(

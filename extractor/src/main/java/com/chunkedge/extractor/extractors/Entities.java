@@ -158,20 +158,6 @@ public class Entities implements Main.Extractor {
         } else if (handler.equals(EntityDataSerializers.POSE)) {
             return new Main.Pair<>(
                     "pose", new JsonPrimitive(((Pose) val).name().toLowerCase(Locale.ROOT)));
-        } else if (handler.equals(EntityDataSerializers.CAT_VARIANT)
-                || handler.equals(EntityDataSerializers.CAT_SOUND_VARIANT)
-                || handler.equals(EntityDataSerializers.WOLF_SOUND_VARIANT)
-                || handler.equals(EntityDataSerializers.WOLF_VARIANT)
-                || handler.equals(EntityDataSerializers.FROG_VARIANT)
-                || handler.equals(EntityDataSerializers.COW_VARIANT)
-                || handler.equals(EntityDataSerializers.COW_SOUND_VARIANT)
-                || handler.equals(EntityDataSerializers.CHICKEN_VARIANT)
-                || handler.equals(EntityDataSerializers.CHICKEN_SOUND_VARIANT)
-                || handler.equals(EntityDataSerializers.PIG_VARIANT)
-                || handler.equals(EntityDataSerializers.PIG_SOUND_VARIANT)
-                || handler.equals(EntityDataSerializers.ZOMBIE_NAUTILUS_VARIANT)) {
-            return new Main.Pair<>(
-                    variantJsonKey(handler), new JsonPrimitive(holderIdString((Holder<?>) val)));
         } else if (handler.equals(EntityDataSerializers.OPTIONAL_GLOBAL_POS)) {
             return new Main.Pair<>(
                     "optional_global_pos",
@@ -197,6 +183,11 @@ public class Entities implements Main.Extractor {
             var variant =
                     ((Holder<?>) val).unwrapKey().map(k -> k.identifier().getPath()).orElse("");
             return new Main.Pair<>("painting_variant", new JsonPrimitive(variant));
+        } else if (val instanceof Holder<?> holder) {
+            var key = holder.unwrapKey().orElseThrow();
+            return new Main.Pair<>(
+                    key.registryKey().identifier().getPath(),
+                    new JsonPrimitive(key.identifier().toString()));
         } else if (handler.equals(EntityDataSerializers.SNIFFER_STATE)) {
             return new Main.Pair<>(
                     "sniffer_state",
@@ -265,34 +256,6 @@ public class Entities implements Main.Extractor {
         }
     }
 
-    private static String variantJsonKey(Object handler) {
-        if (handler.equals(EntityDataSerializers.CAT_VARIANT)) {
-            return "cat_variant";
-        } else if (handler.equals(EntityDataSerializers.CAT_SOUND_VARIANT)) {
-            return "cat_sound_variant";
-        } else if (handler.equals(EntityDataSerializers.WOLF_SOUND_VARIANT)) {
-            return "wolf_sound_variant";
-        } else if (handler.equals(EntityDataSerializers.WOLF_VARIANT)) {
-            return "wolf_variant";
-        } else if (handler.equals(EntityDataSerializers.FROG_VARIANT)) {
-            return "frog_variant";
-        } else if (handler.equals(EntityDataSerializers.COW_VARIANT)) {
-            return "cow_variant";
-        } else if (handler.equals(EntityDataSerializers.COW_SOUND_VARIANT)) {
-            return "cow_sound_variant";
-        } else if (handler.equals(EntityDataSerializers.CHICKEN_VARIANT)) {
-            return "chicken_variant";
-        } else if (handler.equals(EntityDataSerializers.CHICKEN_SOUND_VARIANT)) {
-            return "chicken_sound_variant";
-        } else if (handler.equals(EntityDataSerializers.PIG_VARIANT)) {
-            return "pig_variant";
-        } else if (handler.equals(EntityDataSerializers.PIG_SOUND_VARIANT)) {
-            return "pig_sound_variant";
-        } else {
-            return "zombie_nautilus_variant";
-        }
-    }
-
     private Entity createInstance(EntityType<?> entityType) {
         // While we can use the tracked data registry and reflection to get the tracked
         // fields on entities, we won't know what their default values are because they
@@ -318,10 +281,6 @@ public class Entities implements Main.Extractor {
         }
 
         return entityInstance;
-    }
-
-    private static String holderIdString(Holder<?> holder) {
-        return holder.unwrapKey().map(k -> k.identifier().toString()).orElse("");
     }
 
     @Override

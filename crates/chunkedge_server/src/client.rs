@@ -11,7 +11,6 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::Command;
 use byteorder::{NativeEndian, ReadBytesExt};
 use bytes::{Bytes, BytesMut};
-use chunkedge_binary::Encode;
 use chunkedge_entity::attributes::{EntityAttributes, TrackedEntityAttributes};
 use chunkedge_entity::avatar::{PlayerMainHand as TrackedMainArm, PlayerModeCustomisation};
 use chunkedge_entity::living::Health;
@@ -23,7 +22,7 @@ use chunkedge_entity::{
 };
 use chunkedge_entity::{HumanoidArm, query::EntityInitQuery};
 use chunkedge_math::{DVec3, Vec3};
-use chunkedge_protocol::encode::{PacketEncoder, WritePacket};
+use chunkedge_protocol::encode::{PacketEncoder, PacketWriter, WritePacket};
 use chunkedge_protocol::packets::configuration::client_information_c2s::ParticleMode;
 use chunkedge_protocol::packets::play::chunks_biomes_s2c::ChunkBiome;
 use chunkedge_protocol::packets::play::client_information_c2s::{
@@ -34,14 +33,13 @@ use chunkedge_protocol::packets::play::level_particles_s2c::Particle;
 use chunkedge_protocol::packets::play::{
     ChunksBiomesS2c, DisconnectS2c, EntityEventS2c, ForgetLevelChunkS2c, GameEventS2c,
     LevelParticlesS2c, PlayerCombatKillS2c, RemoveEntitiesS2c, SetChunkCacheCenterS2c,
-    SetChunkCacheRadiusS2c, SetEntityDataS2c, SetEntityMotionS2c, SetHealthS2c, SoundS2c,
-    UpdateAttributesS2c,
+    SetChunkCacheRadiusS2c, SetEntityMotionS2c, SetHealthS2c, SoundS2c, UpdateAttributesS2c,
 };
 use chunkedge_protocol::profile::Property;
 use chunkedge_protocol::sound::{Sound, SoundCategory, SoundDirect, SoundId};
 use chunkedge_protocol::text::{IntoText, Text};
-use chunkedge_protocol::{BlockPos, ChunkPos, GameMode, IntoTextComponent, Packet, VarInt};
-use chunkedge_registry::RegistrySet;
+use chunkedge_protocol::{BlockPos, ChunkPos, GameMode, IntoTextComponent, VarInt};
+use chunkedge_registry::{RegistrySet, TagsRegistry};
 use chunkedge_server_common::{Despawned, UniqueId};
 use derive_more::{Deref, DerefMut, From, Into};
 use tracing::warn;
@@ -76,6 +74,7 @@ impl Plugin for ClientPlugin {
             (
                 (
                     crate::spawn::initial_join.after(RegistrySet),
+                    update_tags.after(RegistrySet),
                     update_chunk_load_dist,
                     handle_layer_messages.after(update_chunk_load_dist),
                     update_view_and_layers
@@ -140,10 +139,8 @@ pub struct ClientBundle {
     pub prev_game_mode: crate::spawn::PrevGameMode,
     pub death_location: crate::spawn::DeathLocation,
     pub is_hardcore: crate::spawn::IsHardcore,
-    pub hashed_seed: crate::spawn::HashedSeed,
     pub reduced_debug_info: crate::spawn::ReducedDebugInfo,
     pub has_respawn_screen: crate::spawn::HasRespawnScreen,
-    pub is_debug: crate::spawn::IsDebug,
     pub is_flat: crate::spawn::IsFlat,
     pub portal_cooldown: crate::spawn::PortalCooldown,
     pub flying_speed: crate::abilities::FlyingSpeed,
@@ -165,6 +162,7 @@ impl ClientBundle {
             marker: ClientMarker,
             client: Client {
                 conn: args.conn,
+                aborted: false,
                 enc: args.enc,
                 entity_id,
                 online_mode: args.online_mode,
@@ -200,9 +198,7 @@ impl ClientBundle {
             is_hardcore: Default::default(),
             is_flat: Default::default(),
             has_respawn_screen: Default::default(),
-            hashed_seed: Default::default(),
             reduced_debug_info: Default::default(),
-            is_debug: Default::default(),
             portal_cooldown: Default::default(),
             flying_speed: Default::default(),
             fov_modifier: Default::default(),
@@ -260,6 +256,7 @@ pub struct ClientMarker;
 #[require(crate::client_command::LastPlayerInput)]
 pub struct Client {
     conn: Box<dyn ClientConnection>,
+    aborted: bool,
     viewed_chunks: HashMap<(Entity, ChunkPos), Arc<()>>,
     pub(crate) online_mode: bool,
     pub(crate) enc: PacketEncoder,
@@ -309,15 +306,8 @@ impl Drop for Client {
 /// Writes packets into this client's packet buffer. The buffer is flushed at
 /// the end of the tick.
 impl WritePacket for Client {
-    fn write_packet_fallible<P>(&mut self, packet: &P) -> anyhow::Result<()>
-    where
-        P: Packet + Encode,
-    {
-        self.enc.write_packet_fallible(packet)
-    }
-
-    fn write_packet_bytes(&mut self, bytes: &[u8]) {
-        self.enc.write_packet_bytes(bytes)
+    fn with_writer<R>(&mut self, f: impl FnOnce(&mut PacketWriter<'_>) -> R) -> R {
+        self.enc.with_writer(f)
     }
 }
 
@@ -330,6 +320,13 @@ impl Client {
         self.conn.as_mut()
     }
 
+    /// Discards queued packets and permanently disables flushing, including on drop.
+    /// Use this before removing a client whose connection can no longer be used.
+    pub fn abort(&mut self) {
+        self.aborted = true;
+        self.enc.clear();
+    }
+
     /// Queues newly encoded packets and retries pending output on the connection.
     ///
     /// This is called automatically at the end of the tick and when the client
@@ -337,9 +334,11 @@ impl Client {
     /// call this method yourself.
     ///
     /// Temporary backpressure may leave bytes pending for a later tick. Returns
-    /// an error if the connection failed or its pending-output limit was exceeded.
+    /// an error if the connection failed, its pending-output limit was exceeded,
+    /// or a packet encoding failure prevented the client from staying in sync.
     pub fn flush_packets(&mut self) -> anyhow::Result<()> {
-        self.conn.try_send(self.enc.take())
+        anyhow::ensure!(!self.aborted, "client connection aborted");
+        self.conn.try_send(self.enc.take()?)
     }
 
     /// Kills the client and shows `message` on the death screen. If an entity
@@ -703,8 +702,13 @@ fn handle_layer_messages(
     entity_layers: Query<&EntityLayer>,
     entities: Query<(EntityInitQuery, &OldPosition)>,
 ) {
-    clients.par_iter_mut().for_each(
-        |(
+    use crate::layer::message::Delivery::{Event, Packets};
+    use crate::layer::{chunk, entity};
+
+    clients.par_iter_mut().for_each_init(
+        Vec::new,
+        |indices,
+         (
             self_entity,
             self_entity_id,
             mut client,
@@ -717,69 +721,33 @@ fn handle_layer_messages(
             let block_pos = BlockPos::from(old_view.old_pos.get());
             let old_view = old_view.get();
 
-            fn in_radius(p0: BlockPos, p1: BlockPos, radius_squared: u32) -> bool {
-                let dist_squared =
-                    (p1.x - p0.x).pow(2) + (p1.y - p0.y).pow(2) + (p1.z - p0.z).pow(2);
-
-                dist_squared as u32 <= radius_squared
-            }
-
             // Chunk layer messages
             if let Ok(chunk_layer) = chunk_layers.get(old_visible_chunk_layer.get()) {
                 let messages = chunk_layer.messages();
-                let bytes = messages.bytes();
 
-                // Global messages
-                for (msg, range) in messages.iter_global() {
-                    match msg {
-                        crate::layer::chunk::GlobalMsg::Packet => {
-                            client.write_packet_bytes(&bytes[range]);
-                        }
-                        crate::layer::chunk::GlobalMsg::PacketExcept { except } => {
-                            if self_entity != except {
-                                client.write_packet_bytes(&bytes[range]);
-                            }
-                        }
+                for Packets(except, payload) in messages.iter_global() {
+                    if except != Some(self_entity) {
+                        client.write_packet_batch(payload);
                     }
                 }
 
                 let mut chunk_biome_buf = vec![];
 
                 // Local messages
-                messages.query_local(old_view, |msg, range| match msg {
-                    crate::layer::chunk::LocalMsg::PacketAt { .. } => {
-                        client.write_packet_bytes(&bytes[range]);
-                    }
-                    crate::layer::chunk::LocalMsg::PacketAtExcept { except, .. } => {
-                        if self_entity != except {
-                            client.write_packet_bytes(&bytes[range]);
+                messages.query_local(old_view, indices, |msg| match msg {
+                    Packets(area, payload) => {
+                        if area.includes(self_entity, block_pos) {
+                            client.write_packet_batch(payload);
                         }
                     }
-                    crate::layer::chunk::LocalMsg::RadiusAt {
-                        center,
-                        radius_squared,
-                    } => {
-                        if in_radius(block_pos, center, radius_squared) {
-                            client.write_packet_bytes(&bytes[range]);
-                        }
-                    }
-                    crate::layer::chunk::LocalMsg::RadiusAtExcept {
-                        center,
-                        radius_squared,
-                        except,
-                    } => {
-                        if self_entity != except && in_radius(block_pos, center, radius_squared) {
-                            client.write_packet_bytes(&bytes[range]);
-                        }
-                    }
-                    crate::layer::chunk::LocalMsg::ChangeBiome { pos } => {
+                    Event(chunk::LocalMsg::ChangeBiome { pos }, payload) => {
                         chunk_biome_buf.push(ChunkBiome {
                             pos,
-                            data: &bytes[range],
+                            data: payload.into(),
                         });
                     }
-                    crate::layer::chunk::LocalMsg::ChangeChunkState { pos } => {
-                        match &bytes[range] {
+                    Event(chunk::LocalMsg::ChangeChunkState { pos }, payload) => {
+                        match payload {
                             [ChunkLayer::LOAD, .., ChunkLayer::UNLOAD] => {
                                 // Chunk is being loaded and unloaded on the
                                 // same tick, so there's no need to do anything.
@@ -807,31 +775,22 @@ fn handle_layer_messages(
                     }
                 });
 
-                if !chunk_biome_buf.is_empty() {
-                    client.write_packet(&ChunksBiomesS2c {
-                        chunks: chunk_biome_buf.into(),
-                    });
-                }
+                ChunksBiomesS2c::write_batched(&mut *client, &chunk_biome_buf);
             }
 
             // Entity layer messages
             for &layer_id in &old_visible_entity_layers.0 {
                 if let Ok(layer) = entity_layers.get(layer_id) {
                     let messages = layer.messages();
-                    let bytes = messages.bytes();
 
-                    // Global messages
-                    for (msg, range) in messages.iter_global() {
+                    for msg in messages.iter_global() {
                         match msg {
-                            crate::layer::entity::GlobalMsg::Packet => {
-                                client.write_packet_bytes(&bytes[range]);
-                            }
-                            crate::layer::entity::GlobalMsg::PacketExcept { except } => {
-                                if self_entity != except {
-                                    client.write_packet_bytes(&bytes[range]);
+                            Packets(except, payload) => {
+                                if except != Some(self_entity) {
+                                    client.write_packet_batch(payload);
                                 }
                             }
-                            crate::layer::entity::GlobalMsg::DespawnLayer => {
+                            Event(entity::GlobalMsg::DespawnLayer, _) => {
                                 // Remove this entity layer. The changes to the visible entity layer
                                 // set will be detected by the `update_view_and_layers` system and
                                 // despawning of entities will happen there.
@@ -841,10 +800,10 @@ fn handle_layer_messages(
                     }
 
                     // Local messages
-                    messages.query_local(old_view, |msg, range| match msg {
-                        crate::layer::entity::LocalMsg::DespawnEntity { dest_layer, .. } => {
+                    messages.query_local(old_view, indices, |msg| match msg {
+                        Event(entity::LocalMsg::DespawnEntity { dest_layer, .. }, payload) => {
                             if !old_visible_entity_layers.0.contains(&dest_layer) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload;
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -853,12 +812,12 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::DespawnEntityTransition {
-                            dest_pos,
-                            ..
-                        } => {
+                        Event(
+                            entity::LocalMsg::DespawnEntityTransition { dest_pos, .. },
+                            payload,
+                        ) => {
                             if !old_view.contains(dest_pos) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload;
 
                                 while let Ok(id) = bytes.read_i32::<NativeEndian>() {
                                     if self_entity_id.get() != id {
@@ -867,9 +826,9 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::SpawnEntity { src_layer, .. } => {
+                        Event(entity::LocalMsg::SpawnEntity { src_layer, .. }, payload) => {
                             if !old_visible_entity_layers.0.contains(&src_layer) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload;
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -887,11 +846,9 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::SpawnEntityTransition {
-                            src_pos, ..
-                        } => {
+                        Event(entity::LocalMsg::SpawnEntityTransition { src_pos, .. }, payload) => {
                             if !old_view.contains(src_pos) {
-                                let mut bytes = &bytes[range];
+                                let mut bytes = payload;
 
                                 while let Ok(u64) = bytes.read_u64::<NativeEndian>() {
                                     let entity = Entity::from_bits(u64);
@@ -909,30 +866,9 @@ fn handle_layer_messages(
                                 }
                             }
                         }
-                        crate::layer::entity::LocalMsg::PacketAt { .. } => {
-                            client.write_packet_bytes(&bytes[range]);
-                        }
-                        crate::layer::entity::LocalMsg::PacketAtExcept { except, .. } => {
-                            if self_entity != except {
-                                client.write_packet_bytes(&bytes[range]);
-                            }
-                        }
-                        crate::layer::entity::LocalMsg::RadiusAt {
-                            center,
-                            radius_squared,
-                        } => {
-                            if in_radius(block_pos, center, radius_squared) {
-                                client.write_packet_bytes(&bytes[range]);
-                            }
-                        }
-                        crate::layer::entity::LocalMsg::RadiusAtExcept {
-                            center,
-                            radius_squared,
-                            except,
-                        } => {
-                            if self_entity != except && in_radius(block_pos, center, radius_squared)
-                            {
-                                client.write_packet_bytes(&bytes[range]);
+                        Packets(area, payload) => {
+                            if area.includes(self_entity, block_pos) {
+                                client.write_packet_batch(payload);
                             }
                         }
                     });
@@ -1304,10 +1240,22 @@ fn update_old_view_dist(
     }
 }
 
+fn update_tags(tags: Res<TagsRegistry>, mut clients: Query<&mut Client>) {
+    if tags.is_changed() {
+        for mut client in &mut clients {
+            // New clients already receive the latest tags in initial_join.
+            if !client.is_added() {
+                tags.write_sync_tags(&mut *client);
+            }
+        }
+    }
+}
+
 fn flush_packets(mut clients: Query<(Entity, &mut Client)>, mut commands: Commands) {
     for (entity, mut client) in &mut clients {
         if let Err(e) = client.bypass_change_detection().flush_packets() {
             warn!("Failed to flush packet queue for client {entity:?}: {e:#}.");
+            client.abort();
             commands.entity(entity).remove::<Client>();
         }
     }
@@ -1317,23 +1265,13 @@ fn init_tracked_data(
     mut clients: Query<(&mut Client, &EntityId, &TrackedData), Added<TrackedData>>,
 ) {
     for (mut client, id, tracked_data) in &mut clients {
-        if let Some(init_data) = tracked_data.init_data() {
-            client.write_packet(&SetEntityDataS2c {
-                entity_id: VarInt(id.get()),
-                tracked_values: init_data.into(),
-            });
-        }
+        tracked_data.write_init(&mut *client, VarInt(id.get()));
     }
 }
 
 fn update_tracked_data(mut clients: Query<(&mut Client, &EntityId, &TrackedData)>) {
     for (mut client, id, tracked_data) in &mut clients {
-        if let Some(update_data) = tracked_data.update_data() {
-            client.write_packet(&SetEntityDataS2c {
-                entity_id: VarInt(id.get()),
-                tracked_values: update_data.into(),
-            });
-        }
+        tracked_data.write_update(&mut *client, VarInt(id.get()));
     }
 }
 
@@ -1343,7 +1281,7 @@ fn init_tracked_attributes(
     for (mut client, id, attributes) in &mut clients {
         client.write_packet(&UpdateAttributesS2c {
             entity_id: VarInt(id.get()),
-            properties: attributes.to_properties(),
+            properties: attributes.to_properties().into(),
         });
     }
 }
@@ -1356,7 +1294,7 @@ fn update_tracked_attributes(
         if !properties.is_empty() {
             client.write_packet(&UpdateAttributesS2c {
                 entity_id: VarInt(id.get()),
-                properties,
+                properties: properties.into(),
             });
         }
     }

@@ -19,6 +19,115 @@ use crate::testing::ScenarioSingleClient;
 use crate::{BlockState, ChunkView, Despawned, Server};
 
 #[test]
+fn layer_writers_apply_exclusions_and_chunk_visibility() {
+    use crate::layer::Layer;
+    use crate::protocol::{WritePacket, packets::play::KeepAliveS2c};
+
+    let ScenarioSingleClient {
+        mut app,
+        layer,
+        client,
+        mut helper,
+    } = ScenarioSingleClient::new();
+    app.update();
+    helper.clear_received();
+
+    fn broadcast(layer: &mut impl Layer, client: bevy_ecs::entity::Entity) {
+        layer.write_packet(&KeepAliveS2c { id: 1 });
+        layer
+            .except_writer(client)
+            .write_packet(&KeepAliveS2c { id: 2 });
+        layer
+            .view_writer([0, 0])
+            .write_packet(&KeepAliveS2c { id: 3 });
+        layer
+            .view_except_writer([0, 0], client)
+            .write_packet(&KeepAliveS2c { id: 4 });
+        layer
+            .view_writer([100, 0])
+            .write_packet(&KeepAliveS2c { id: 5 });
+    }
+
+    broadcast(
+        &mut *app.world_mut().get_mut::<ChunkLayer>(layer).unwrap(),
+        client,
+    );
+    broadcast(
+        &mut *app.world_mut().get_mut::<EntityLayer>(layer).unwrap(),
+        client,
+    );
+    app.update();
+    let mut ids = helper
+        .collect_received()
+        .0
+        .iter()
+        .filter(|frame| frame.id == KeepAliveS2c::ID)
+        .map(|frame| frame.decode::<KeepAliveS2c>().unwrap().id)
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 1, 3, 3]);
+}
+
+#[test]
+fn layer_broadcasts_use_block_radii_and_include_the_boundary() {
+    use crate::layer::Layer;
+    use crate::protocol::{BlockPos, WritePacket, packets::play::KeepAliveS2c};
+
+    let ScenarioSingleClient {
+        mut app,
+        layer,
+        client,
+        mut helper,
+    } = ScenarioSingleClient::new();
+    app.update();
+    helper.clear_received();
+
+    fn broadcast(layer: &mut impl Layer, client: bevy_ecs::entity::Entity) {
+        for distance in [5, 10, 11] {
+            layer
+                .radius_writer(BlockPos::new(distance, 0, 0), 10)
+                .write_packet(&KeepAliveS2c {
+                    id: distance.into(),
+                });
+        }
+        // These centers are outside the client's view, including negative chunks.
+        for distance in [-100, 80, 101] {
+            layer
+                .radius_writer(BlockPos::new(distance, 0, 0), 100)
+                .write_packet(&KeepAliveS2c {
+                    id: distance.into(),
+                });
+        }
+        let center = BlockPos::new(80, 0, 0);
+        layer
+            .radius_except_writer(center, 100, client)
+            .write_packet(&KeepAliveS2c { id: 12 });
+        layer
+            .radius_except_writer(center, 100, bevy_ecs::entity::Entity::PLACEHOLDER)
+            .write_packet(&KeepAliveS2c { id: 13 });
+    }
+
+    broadcast(
+        &mut *app.world_mut().get_mut::<ChunkLayer>(layer).unwrap(),
+        client,
+    );
+    broadcast(
+        &mut *app.world_mut().get_mut::<EntityLayer>(layer).unwrap(),
+        client,
+    );
+    app.update();
+    let mut ids = helper
+        .collect_received()
+        .0
+        .iter()
+        .filter(|frame| frame.id == KeepAliveS2c::ID)
+        .map(|frame| frame.decode::<KeepAliveS2c>().unwrap().id)
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, [-100, -100, 5, 5, 10, 10, 13, 13, 80, 80]);
+}
+
+#[test]
 fn chunk_layer_switching() {
     let ScenarioSingleClient {
         mut app,
@@ -364,6 +473,52 @@ fn entity_layer_switching() {
 
         recvd.assert_count::<AddEntityS2c>(2);
     }
+}
+
+#[test]
+fn entity_entering_view_spawns_before_movement_across_bvh_split() {
+    use crate::protocol::entity_movement::PositionPath;
+    use crate::protocol::packets::play::EntityPositionSyncS2c;
+
+    let ScenarioSingleClient {
+        mut app,
+        client,
+        layer,
+        mut helper,
+    } = ScenarioSingleClient::new();
+
+    app.world_mut().get_mut::<Position>(client).unwrap().0.x = 528.0;
+    // The distant cow forces the BVH to split. Only the second cow enters view.
+    let cows = [-80.0, 432.0].map(|x| {
+        app.world_mut()
+            .spawn((
+                CowEntity,
+                Position::new([x, 0.0, 0.0]),
+                EntityLayerId(layer),
+            ))
+            .id()
+    });
+    app.update();
+    helper.collect_received().assert_count::<AddEntityS2c>(0);
+
+    for cow in cows {
+        app.world_mut().get_mut::<Position>(cow).unwrap().0.x += 80.0;
+    }
+    app.update();
+
+    let received = helper.collect_received();
+    received.assert_count::<AddEntityS2c>(1);
+    received.assert_count::<EntityPositionSyncS2c>(1);
+    received.assert_order::<(AddEntityS2c, EntityPositionSyncS2c)>();
+
+    let spawn = received.first::<AddEntityS2c>();
+    let movement = received.first::<EntityPositionSyncS2c>();
+    assert_eq!(spawn.entity_id, movement.entity_id);
+    assert_eq!(spawn.position.x, 432.0);
+    assert_eq!(
+        movement.position,
+        PositionPath::Linear([512.0, 0.0, 0.0].into())
+    );
 }
 
 #[test]

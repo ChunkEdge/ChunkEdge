@@ -16,10 +16,10 @@ let packet = ChangeDifficultyS2c {
 };
 
 // Encode our packet struct.
-encoder.append_packet(&packet);
+encoder.append_packet(&packet).unwrap();
 
 // Take our encoded packet(s) out of the encoder.
-let bytes = encoder.take();
+let bytes = encoder.take().unwrap();
 
 let mut decoder = PacketDecoder::new();
 

@@ -22,10 +22,7 @@ impl<const MAX_CHARS: usize> Encode for Bounded<&'_ str, MAX_CHARS> {
     fn encode(&self, mut w: impl Write) -> anyhow::Result<()> {
         let char_count = self.encode_utf16().count();
 
-        ensure!(
-            char_count <= MAX_CHARS,
-            "char count of string exceeds maximum (expected <= {MAX_CHARS}, got {char_count})"
-        );
+        Self::check_len(char_count, "UTF-16 code units")?;
 
         VarInt(self.len() as i32).encode(&mut w)?;
         Ok(w.write_all(self.as_bytes())?)

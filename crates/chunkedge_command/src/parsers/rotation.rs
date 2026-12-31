@@ -5,14 +5,11 @@ use crate::parsers::vec2::Vec2;
 use crate::parsers::{CommandArg, CommandArgParseError, ParseInput};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Deref)]
-pub struct Rotation(pub Vec2);
+pub struct Rotation(pub Vec2<false>);
 
 impl CommandArg for Rotation {
     fn parse_arg(input: &mut ParseInput) -> Result<Self, CommandArgParseError> {
-        input.skip_whitespace();
-        let vec2 = Vec2::parse_arg(input)?;
-
-        Ok(Rotation(vec2))
+        Vec2::parse_arg(input).map(Self)
     }
 
     fn display() -> Parser<'static> {

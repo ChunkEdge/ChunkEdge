@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 
-use chunkedge_binary::{Decode, Encode, VarInt};
+use chunkedge_binary::{Bounded, Decode, Encode, VarInt};
 use chunkedge_ident::Ident;
 
 use crate::Packet;
 #[derive(Clone, Debug, Encode, Decode, Packet)]
 pub struct UpdateAttributesS2c<'a> {
     pub entity_id: VarInt,
-    pub properties: Vec<AttributeProperty<'a>>,
+    pub properties: Bounded<Vec<AttributeProperty<'a>>, 128>,
 }
 
 #[derive(Clone, PartialEq, Debug, Encode, Decode)]

@@ -20,10 +20,8 @@ pub struct LoginS2c<'a> {
     pub do_limited_crafting: bool,
     pub dimension_type: VarInt, // from the dimension type registry
     pub dimension_name: Ident<Cow<'a, str>>,
-    pub hashed_seed: i64,
     pub game_mode: GameMode,
     pub previous_game_mode: OptGameMode,
-    pub is_debug: bool,
     pub is_flat: bool,
     pub last_death_location: Option<GlobalPos<'a>>,
     pub portal_cooldown: VarInt,

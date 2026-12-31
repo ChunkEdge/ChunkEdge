@@ -1,118 +1,208 @@
-use core::fmt;
-use std::convert::Infallible;
+use std::fmt;
 use std::ops::Range;
 
-use chunkedge_protocol::ChunkPos;
+use bevy_ecs::entity::Entity;
+use bytes::BytesMut;
+use chunkedge_protocol::encode::{PacketBytes, PacketEncodeError, PacketWriter};
+use chunkedge_protocol::{BlockPos, ChunkPos, CompressionThreshold};
 
+use super::{Recipients, Sphere};
 use crate::ChunkView;
 use crate::layer::bvh::{ChunkBvh, GetChunkPos};
 
-/// A message buffer of global messages (`G`) and local messages (`L`) meant for
-/// consumption by clients. Local messages are those that have some spatial
-/// component to them and implement the [`GetChunkPos`] trait. Local messages
-/// are placed in a bounding volume hierarchy for fast queries via
-/// [`Self::query_local`]. Global messages do not necessarily have a spatial
-/// component and all globals will be visited when using [`Self::iter_global`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum LocalPackets {
+    View {
+        pos: ChunkPos,
+        except: Option<Entity>,
+    },
+    Sphere(Sphere),
+}
+
+impl LocalPackets {
+    // The BVH already checked chunk visibility or the sphere's bounding box.
+    pub(crate) fn includes(self, entity: Entity, pos: BlockPos) -> bool {
+        match self {
+            Self::View { except, .. } => except != Some(entity),
+            Self::Sphere(area) => area.includes(entity, pos),
+        }
+    }
+}
+
+impl GetChunkPos for LocalPackets {
+    fn chunk_pos(&self) -> ChunkPos {
+        match *self {
+            Self::View { pos, .. } => pos,
+            Self::Sphere(area) => area.center.into(),
+        }
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        match *self {
+            Self::Sphere(area) => Some(area.chunk_bounds()),
+            Self::View { .. } => None,
+        }
+    }
+}
+
+pub(crate) enum Delivery<'a, E, P> {
+    Event(E, &'a [u8]),
+    Packets(P, PacketBytes<'a>),
+}
+
+// Entity transitions precede movement packets. Chunk transitions and layer
+// despawns follow packets. The sort key also keeps unrelated spans separate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind<E, P, F = Option<PacketEncodeError>> {
+    BeforePackets(E),
+    Packets(P, F),
+    AfterPackets(E),
+}
+
+#[derive(Clone, Debug)]
+struct Message<E, P> {
+    kind: Kind<E, P>,
+    range: Range<u32>,
+}
+
+impl<E: Copy, P: Copy> Message<E, P> {
+    fn key(&self) -> Kind<E, P, ()> {
+        match self.kind {
+            Kind::BeforePackets(event) => Kind::BeforePackets(event),
+            Kind::Packets(target, _) => Kind::Packets(target, ()),
+            Kind::AfterPackets(event) => Kind::AfterPackets(event),
+        }
+    }
+
+    fn merge(&mut self, next: &mut Self) {
+        self.range.end = next.range.end;
+        if let (Kind::Packets(_, first), Kind::Packets(_, later)) = (&mut self.kind, &mut next.kind)
+            && first.is_none()
+        {
+            *first = later.take();
+        }
+    }
+
+    fn delivery<'a>(&self, ready: &'a [u8]) -> Delivery<'a, E, P> {
+        let bytes = &ready[self.range.start as usize..self.range.end as usize];
+        match &self.kind {
+            Kind::BeforePackets(event) | Kind::AfterPackets(event) => {
+                Delivery::Event(*event, bytes)
+            }
+            Kind::Packets(target, failure) => {
+                Delivery::Packets(*target, failure.clone().map_or(Ok(bytes), Err))
+            }
+        }
+    }
+}
+
+/// The BVH can rearrange these entries freely. Each index refers to a message
+/// in delivery order, independent of the tree's traversal order.
+struct LocalEntry {
+    index: usize,
+    pos: ChunkPos,
+    bounds: Option<(ChunkPos, ChunkPos)>,
+}
+
+impl LocalEntry {
+    fn new(index: usize, target: &impl GetChunkPos) -> Self {
+        Self {
+            index,
+            pos: target.chunk_pos(),
+            bounds: target.recipient_bounds(),
+        }
+    }
+}
+
+impl GetChunkPos for LocalEntry {
+    fn chunk_pos(&self) -> ChunkPos {
+        self.pos
+    }
+
+    fn recipient_bounds(&self) -> Option<(ChunkPos, ChunkPos)> {
+        self.bounds
+    }
+}
+
+/// Buffers global and local messages for one tick. Each message refers to a
+/// span of staged bytes. Before delivery, [`Self::ready`] puts the messages in
+/// order and combines spans with the same key so clients process them once.
+/// If a packet fails to encode, all recipients of its span receive the error.
 ///
-/// Every message is associated with an arbitrary span of bytes. The meaning of
-/// the bytes is whatever the message needs it to be.
-///
-/// At the end of the tick and before clients have access to the buffer, all
-/// messages are sorted and then deduplicated by concatenating byte spans
-/// together. This is done for a couple of reasons:
-/// - Messages may rely on sorted message order for correctness, like in the
-///   case of entity spawn & despawn messages. Sorting also makes deduplication
-///   easy.
-/// - Deduplication reduces the total number of messages that all clients must
-///   examine. Consider the case of a message such as "send all clients in view
-///   of this chunk position these packet bytes". If two of these messages have
-///   the same chunk position, then they can just be combined together.
-pub struct Messages<G, L> {
-    global: Vec<(G, Range<u32>)>,
-    local: Vec<(L, Range<u32>)>,
-    bvh: ChunkBvh<MessagePair<L>>,
-    staging: Vec<u8>,
+/// Global messages go to every viewer of the layer. [`Self::query_local`]
+/// selects local messages using the spatial index and visits them in order.
+pub(crate) struct Messages<G, L> {
+    global: Vec<Message<G, Option<Entity>>>,
+    local: Vec<Message<L, LocalPackets>>,
+    bvh: ChunkBvh<LocalEntry>,
+    staging: BytesMut,
     ready: Vec<u8>,
     is_ready: bool,
 }
 
 impl<G, L> Messages<G, L>
 where
-    G: Clone + Ord,
-    L: Clone + Ord + GetChunkPos,
+    G: Copy + Ord,
+    L: Copy + Ord + GetChunkPos,
 {
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    /// Adds a global message to this message buffer.
-    pub(crate) fn send_global<E>(
-        &mut self,
-        msg: G,
-        f: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
-    ) -> Result<(), E> {
+    pub(super) fn send_global(&mut self, event: G) {
         debug_assert!(!self.is_ready);
-
-        let start = self.staging.len();
-        f(&mut self.staging)?;
-        let end = self.staging.len();
-
-        if let Some((m, range)) = self.global.last_mut()
-            && msg == *m
-            && range.end as usize == start
-        {
-            // Global and local messages share staging, so we only merge adjacent bytes.
-            range.end = end as u32;
-            return Ok(());
-        }
-
-        self.global.push((msg, start as u32..end as u32));
-
-        Ok(())
+        let start = self.staging.len() as u32;
+        push(&mut self.global, Kind::AfterPackets(event), start..start);
     }
 
-    /// Adds a local message to this message buffer.
-    pub(crate) fn send_local<E>(
-        &mut self,
-        msg: L,
-        f: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
-    ) -> Result<(), E> {
+    pub(super) fn send_before_packets(&mut self, event: L, f: impl FnOnce(&mut BytesMut)) {
+        self.send_event(Kind::BeforePackets(event), f);
+    }
+
+    pub(super) fn send_after_packets(&mut self, event: L, f: impl FnOnce(&mut BytesMut)) {
+        self.send_event(Kind::AfterPackets(event), f);
+    }
+
+    fn send_event(&mut self, kind: Kind<L, LocalPackets>, f: impl FnOnce(&mut BytesMut)) {
         debug_assert!(!self.is_ready);
-
         let start = self.staging.len();
-        f(&mut self.staging)?;
-        let end = self.staging.len();
+        f(&mut self.staging);
+        push(
+            &mut self.local,
+            kind,
+            start as u32..self.staging.len() as u32,
+        );
+    }
 
-        if let Some((m, range)) = self.local.last_mut()
-            && msg == *m
-            && range.end as usize == start
-        {
-            // Global and local messages share staging, so we only merge adjacent bytes.
-            range.end = end as u32;
-            return Ok(());
+    pub(super) fn send_packets<R>(
+        &mut self,
+        threshold: CompressionThreshold,
+        recipients: Recipients,
+        except: Option<Entity>,
+        f: impl FnOnce(&mut PacketWriter<'_>) -> R,
+    ) -> R {
+        debug_assert!(!self.is_ready);
+        let start = self.staging.len();
+        let (result, failure) = PacketWriter::stage(&mut self.staging, threshold, f);
+        let range = start as u32..self.staging.len() as u32;
+        match recipients {
+            Recipients::Global => push(&mut self.global, Kind::Packets(except, failure), range),
+            Recipients::View(pos) => push(
+                &mut self.local,
+                Kind::Packets(LocalPackets::View { pos, except }, failure),
+                range,
+            ),
+            Recipients::Radius { center, radius } => {
+                let target = LocalPackets::Sphere(Sphere {
+                    center,
+                    radius,
+                    except,
+                });
+                push(&mut self.local, Kind::Packets(target, failure), range);
+            }
         }
-
-        self.local.push((msg, start as u32..end as u32));
-
-        Ok(())
+        result
     }
-
-    /// Like [`Self::send_global`] but writing bytes cannot fail.
-    pub(crate) fn send_global_infallible(&mut self, msg: G, f: impl FnOnce(&mut Vec<u8>)) {
-        let _ = self.send_global::<Infallible>(msg, |b| {
-            f(b);
-            Ok(())
-        });
-    }
-
-    /// Like [`Self::send_local`] but writing bytes cannot fail.
-    pub(crate) fn send_local_infallible(&mut self, msg: L, f: impl FnOnce(&mut Vec<u8>)) {
-        let _ = self.send_local::<Infallible>(msg, |b| {
-            f(b);
-            Ok(())
-        });
-    }
-
     /// Readies messages to be read by clients.
     pub(crate) fn ready(&mut self) {
         debug_assert!(!self.is_ready);
@@ -122,61 +212,40 @@ where
 
         self.ready.reserve_exact(self.staging.len());
 
-        fn sort_and_merge<M: Clone + Ord>(
-            msgs: &mut Vec<(M, Range<u32>)>,
+        fn sort_and_merge<E: Copy + Ord, P: Copy + Ord>(
+            msgs: &mut Vec<Message<E, P>>,
             staging: &[u8],
             ready: &mut Vec<u8>,
         ) {
             // Sort must be stable.
-            msgs.sort_by_key(|(msg, _)| msg.clone());
-
-            // Make sure the first element is already copied to "ready".
-            if let Some((_, range)) = msgs.first_mut() {
+            msgs.sort_by_key(Message::key);
+            for msg in msgs.iter_mut() {
+                let range = &mut msg.range;
                 let start = ready.len();
                 ready.extend_from_slice(&staging[range.start as usize..range.end as usize]);
-                let end = ready.len();
-
-                *range = start as u32..end as u32;
+                *range = start as u32..ready.len() as u32;
             }
-
-            msgs.dedup_by(|(right_msg, right_range), (left_msg, left_range)| {
-                if *left_msg == *right_msg {
-                    // Extend the left element with the right element. Then delete the right
-                    // element.
-
-                    let right_bytes =
-                        &staging[right_range.start as usize..right_range.end as usize];
-
-                    ready.extend_from_slice(right_bytes);
-
-                    left_range.end += right_bytes.len() as u32;
-
-                    true
-                } else {
-                    // Copy right element to "ready".
-
-                    let right_bytes =
-                        &staging[right_range.start as usize..right_range.end as usize];
-
-                    let start = ready.len();
-                    ready.extend_from_slice(right_bytes);
-                    let end = ready.len();
-
-                    *right_range = start as u32..end as u32;
-
-                    false
+            msgs.dedup_by(|next, current| {
+                if current.key() != next.key() {
+                    return false;
                 }
+                current.merge(next);
+                true
             });
         }
 
         sort_and_merge(&mut self.global, &self.staging, &mut self.ready);
         sort_and_merge(&mut self.local, &self.staging, &mut self.ready);
-
         self.bvh.build(
             self.local
                 .iter()
-                .cloned()
-                .map(|(msg, range)| MessagePair { msg, range }),
+                .enumerate()
+                .map(|(index, msg)| match &msg.kind {
+                    Kind::BeforePackets(event) | Kind::AfterPackets(event) => {
+                        LocalEntry::new(index, event)
+                    }
+                    Kind::Packets(target, _) => LocalEntry::new(index, target),
+                }),
         );
     }
 
@@ -194,40 +263,45 @@ where
         self.global.shrink_to_fit();
         self.local.shrink_to_fit();
         self.bvh.shrink_to_fit();
-        self.staging.shrink_to_fit();
+        self.staging = BytesMut::from(self.staging.as_ref());
         self.ready.shrink_to_fit();
     }
 
-    /// All message bytes. Use this in conjunction with [`Self::iter_global`]
-    /// and [`Self::query_local`].
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn iter_global(&self) -> impl Iterator<Item = Delivery<'_, G, Option<Entity>>> + '_ {
         debug_assert!(self.is_ready);
-
-        &self.ready
+        self.global.iter().map(|msg| msg.delivery(&self.ready))
     }
 
-    /// Returns an iterator over all global messages and their span of bytes in
-    /// [`Self::bytes`].
-    pub fn iter_global(&self) -> impl Iterator<Item = (G, Range<usize>)> + '_ {
+    pub(crate) fn query_local<'a, F: FnMut(Delivery<'a, L, LocalPackets>)>(
+        &'a self,
+        view: ChunkView,
+        indices: &mut Vec<usize>,
+        mut f: F,
+    ) {
         debug_assert!(self.is_ready);
-
-        self.global
-            .iter()
-            .map(|(m, r)| (m.clone(), r.start as usize..r.end as usize))
+        indices.clear();
+        self.bvh.query(view, |entry| indices.push(entry.index));
+        indices.sort_unstable();
+        for &index in indices.iter() {
+            f(self.local[index].delivery(&self.ready));
+        }
     }
+}
 
-    /// Takes a visitor function `f` and visits all local messages contained
-    /// within the chunk view `view`. `f` is called with the local
-    /// message and its span of bytes in [`Self::bytes`].
-    pub fn query_local<F: FnMut(L, Range<usize>)>(&self, view: ChunkView, mut f: F) {
-        debug_assert!(self.is_ready);
-
-        self.bvh.query(view, |pair| {
-            f(
-                pair.msg.clone(),
-                pair.range.start as usize..pair.range.end as usize,
-            )
-        });
+fn push<E: Copy + Eq, P: Copy + Eq>(
+    messages: &mut Vec<Message<E, P>>,
+    kind: Kind<E, P>,
+    range: Range<u32>,
+) {
+    let mut msg = Message { kind, range };
+    // Global and local messages share staging, so only merge adjacent bytes.
+    if let Some(prev) = messages.last_mut()
+        && prev.key() == msg.key()
+        && prev.range.end == msg.range.start
+    {
+        prev.merge(&mut msg);
+    } else {
+        messages.push(msg);
     }
 }
 
@@ -258,77 +332,133 @@ where
     }
 }
 
-#[derive(Debug)]
-struct MessagePair<M> {
-    msg: M,
-    range: Range<u32>,
-}
-
-impl<M: GetChunkPos> GetChunkPos for MessagePair<M> {
-    fn chunk_pos(&self) -> ChunkPos {
-        self.msg.chunk_pos()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chunkedge_protocol::WritePacket;
 
-    #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-    struct DummyLocal;
-
-    impl GetChunkPos for DummyLocal {
-        fn chunk_pos(&self) -> ChunkPos {
-            unimplemented!()
+    #[test]
+    fn local_delivery_order_is_independent_of_chunk_position() {
+        let mut messages = Messages::<(), ChunkPos>::new();
+        let west = ChunkPos::new(-12, 0);
+        let east = ChunkPos::new(12, 0);
+        for pos in [east, west] {
+            messages.send_after_packets(pos, |b| b.extend_from_slice(b"after"));
+            messages.send_packets(
+                CompressionThreshold::default(),
+                Recipients::View(pos),
+                None,
+                |w| w.write_packet_bytes(&[1, 42]),
+            );
+            messages.send_before_packets(pos, |b| b.extend_from_slice(b"before"));
         }
+        messages.ready();
+
+        let mut seen = Vec::new();
+        let view = ChunkView::new(ChunkPos::default(), 16);
+        messages.query_local(view, &mut Vec::new(), |msg| match msg {
+            Delivery::Event(pos, b"before") => seen.push(("before", pos)),
+            Delivery::Packets(LocalPackets::View { pos, .. }, Ok([1, 42])) => {
+                seen.push(("packet", pos))
+            }
+            Delivery::Event(pos, b"after") => seen.push(("after", pos)),
+            _ => panic!(),
+        });
+        assert_eq!(
+            seen,
+            [
+                ("before", west),
+                ("before", east),
+                ("packet", west),
+                ("packet", east),
+                ("after", west),
+                ("after", east),
+            ]
+        );
     }
 
     #[test]
     fn interleaved_messages_keep_separate_bytes() {
         let mut messages = Messages::<(), ChunkPos>::new();
         let pos = ChunkPos::new(-32, -55);
-        messages.send_global_infallible((), |b| b.extend_from_slice(&[1, 42]));
-        messages.send_local_infallible(pos, |b| b.push(0));
-        messages.send_global_infallible((), |b| b.extend_from_slice(&[1, 43]));
-        messages.send_local_infallible(pos, |b| b.push(1));
+        let threshold = CompressionThreshold::default();
+        for i in [0, 1] {
+            messages.send_packets(threshold, Recipients::Global, None, |w| {
+                w.write_packet_bytes(&[1, 42 + i])
+            });
+            messages.send_after_packets(pos, |b| b.extend_from_slice(&[i]));
+        }
         messages.ready();
 
-        let bytes = messages.bytes();
         let mut global = messages.iter_global();
-        assert_eq!(&bytes[global.next().unwrap().1], &[1, 42, 1, 43]);
+        assert!(matches!(
+            global.next(),
+            Some(Delivery::Packets(None, Ok([1, 42, 1, 43])))
+        ));
         assert!(global.next().is_none());
         let mut local = Vec::new();
-        messages.query_local(ChunkView::new(pos, 2), |_, range| {
-            local.extend_from_slice(&bytes[range]);
+        messages.query_local(ChunkView::new(pos, 2), &mut Vec::new(), |msg| {
+            let Delivery::Event(_, bytes) = msg else {
+                panic!()
+            };
+            local.extend_from_slice(bytes);
         });
         assert_eq!(local, [0, 1]);
     }
 
     #[test]
-    fn send_global_message() {
-        #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
-        enum TestMsg {
-            Foo,
-            Bar,
-        }
-
-        let mut messages = Messages::<TestMsg, DummyLocal>::new();
-
-        messages.send_global_infallible(TestMsg::Foo, |b| b.extend_from_slice(&[1, 2, 3]));
-        messages.send_global_infallible(TestMsg::Bar, |b| b.extend_from_slice(&[4, 5, 6]));
-        messages.send_global_infallible(TestMsg::Foo, |b| b.extend_from_slice(&[7, 8, 9]));
-
+    fn failed_packets_survive_merging_without_affecting_events() {
+        let mut messages = Messages::<(), ChunkPos>::new();
+        let pos = ChunkPos::new(0, 0);
+        let fail = |writer: &mut PacketWriter| {
+            writer.write_packet_batch(Err(anyhow::anyhow!("failed packet").into()));
+        };
+        let threshold = CompressionThreshold::default();
+        messages.send_packets(threshold, Recipients::Global, None, |w| {
+            w.write_packet_bytes(&[1])
+        });
+        messages.send_packets(
+            threshold,
+            Recipients::Global,
+            Some(Entity::PLACEHOLDER),
+            |w| w.write_packet_bytes(&[2]),
+        );
+        messages.send_packets(threshold, Recipients::Global, None, fail);
+        messages.send_packets(threshold, Recipients::View(pos), None, fail);
+        messages.send_before_packets(pos, |b| b.extend_from_slice(&[3]));
+        messages.send_packets(threshold, Recipients::View(pos), None, |w| {
+            w.write_packet_bytes(&[4])
+        });
         messages.ready();
 
-        let bytes = messages.bytes();
-
-        for (msg, range) in messages.iter_global() {
-            match msg {
-                TestMsg::Foo => assert_eq!(&bytes[range.clone()], &[1, 2, 3, 7, 8, 9]),
-                TestMsg::Bar => assert_eq!(&bytes[range.clone()], &[4, 5, 6]),
-            }
-        }
+        {
+            let mut packets = messages.iter_global();
+            assert!(matches!(
+                packets.next(),
+                Some(Delivery::Packets(None, Err(_)))
+            ));
+            assert!(matches!(
+                packets.next(),
+                Some(Delivery::Packets(Some(_), Ok([2])))
+            ));
+            assert!(packets.next().is_none())
+        };
+        let mut seen = Vec::new();
+        messages.query_local(ChunkView::new(pos, 2), &mut Vec::new(), |msg| match msg {
+            Delivery::Event(_, [3]) => seen.push("event"),
+            Delivery::Packets(_, Err(_)) => seen.push("failure"),
+            _ => panic!(),
+        });
+        assert_eq!(seen, ["event", "failure"]);
 
         messages.unready();
+        messages.send_packets(threshold, Recipients::Global, None, |w| {
+            w.write_packet_bytes(&[4])
+        });
+        messages.ready();
+        assert!(matches!(
+            messages.iter_global().next(),
+            Some(Delivery::Packets(None, Ok([4])))
+        ));
     }
 }
